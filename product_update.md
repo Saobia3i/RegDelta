@@ -445,3 +445,41 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Recover eligible matches left behind by weak assignments
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally. Proposed for review because the benchmark results vary by source.
+
+#### Context
+
+A global assignment could choose several below-threshold pairs and discard them, leaving an above-threshold comparison between two unassigned sections behind. A synthetic case then produced a misleading merge.
+
+#### Changes Made
+
+Keep the eligible pairs from the first assignment and run a second assignment over the remaining rows and columns, giving weak pairs zero weight.
+
+#### Reasoning
+
+Previously accepted one-to-one pairs should retain their precedence. A second pass recovers eligible comparisons before grouping or classifying sections as added or removed.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/regulatory_compare.py` adds the residual assignment.
+- `backend/tests/test_regulatory_assignment.py` reproduces the weak-pair displacement case.
+
+#### Technical Details
+
+The second pass uses the existing deterministic matching threshold. OLIR relationships are used only for evaluation.
+
+#### Impact
+
+Some residual sections pair instead of becoming groups or unpaired rows. The API response format is unchanged.
+
+#### Verification
+
+The new regression test and backend lint passed. On bundled NIST inventories, precision moved from 56.0% to 62.5% and recall from 18.06% to 19.35%. On the bundled PDF upload, precision moved from 53.06% to 53.19% and recall from 16.77% to 16.13%. With the separate Core-only parsing change, both sides of the comparison still showed an uploaded-PDF trade-off of one fewer true positive and one fewer false positive.
+
+#### Remaining Issues / Next Steps
+
+Review whether the uploaded-PDF recall decrease is an acceptable trade-off before merging.
+
