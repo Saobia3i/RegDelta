@@ -456,7 +456,7 @@ The comparison engine could label a pair as renumbered or unchanged when one sec
 
 #### Changes Made
 
-High-overlap pairs now go to review when the shared tokens cover less than the existing high-similarity threshold of the longer section. A same-ID pair requires equal normalized wording to be classified as unchanged.
+High-overlap pairs now go to review when the shared tokens cover less than the existing high-similarity threshold of the longer section, or when obligation or negation words change. A same-ID pair requires equal normalized wording to be classified as unchanged.
 
 #### Reasoning
 
@@ -469,7 +469,7 @@ Token overlap is useful for finding candidate pairs. Coverage of the longer sect
 
 #### Technical Details
 
-Pair assignment still uses the existing overlap score and current matching thresholds. The label and review flag use the longer-section coverage check. The reason reports coverage and the response includes the existing word diff.
+Pair assignment still uses the existing overlap score and current matching thresholds. Classification checks counts of selected obligation and negation terms before the longer-section coverage check. For this check, “must” and “shall” are grouped. Reasons and word diffs are returned through existing response fields.
 
 #### Impact
 
@@ -477,7 +477,7 @@ PR.DS-1 to PR.DS-01 now appears as unclear with 50% coverage of its longer secti
 
 #### Verification
 
-Reproduced the wrong label before editing. Six focused tests and backend lint passed, including uploading the bundled NIST PDF and asserting that the wording difference and review flag appear.
+Reproduced the wrong label for both appended text and a switch from “must” to “may.” Nine focused tests and backend lint passed, including the bundled NIST upload and synthetic cases for a weakened obligation, negation, and equivalent obligation wording.
 
 #### Remaining Issues / Next Steps
 

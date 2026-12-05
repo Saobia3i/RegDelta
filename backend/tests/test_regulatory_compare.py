@@ -32,6 +32,18 @@ def test_compare_distinguishes_coverage_from_renumbering(new_id, old_text, new_t
         assert item["word_diff"]
 
 
+@pytest.mark.parametrize(("wording", "expected_type"), [("may", "unclear"), ("must not", "unclear"), ("shall", "renumbered")])
+def test_compare_flags_changed_obligation_words(wording, expected_type):
+    result = compare_frameworks({"frameworkSubcategories": {
+        "csf11": [{"id": "PR.AC-1", "text": "Service accounts must rotate production access keys every ninety days."}],
+        "csf20": [{"id": "PR.AA-01", "text": f"Service accounts {wording} rotate production access keys every ninety days."}],
+    }})
+    item, = result["changes"]
+    assert item["change_type"] == expected_type
+    if expected_type == "unclear":
+        assert "obligation" in item["reason"]
+
+
 def test_uploaded_nist_data_protection_change_is_flagged(api):
     reference_pdf = Path(__file__).resolve().parents[2] / "frontend/public/recording-input/NIST-CSF-2.0.pdf"
     result = api.ok(

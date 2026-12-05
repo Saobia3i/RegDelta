@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from difflib import SequenceMatcher
 from functools import lru_cache
 from itertools import combinations
@@ -16,6 +17,7 @@ MATCH_THRESHOLD = 0.60
 HIGH_SIMILARITY_THRESHOLD = 0.84
 GROUP_MATCH_THRESHOLD = 0.78
 _STOP_WORDS = frozenset("a an and are as at be been being by can could for from has have in into is it its of on or our shall should that the their them then there these they this those through to was were will with within would".split())
+_OBLIGATION_TERMS = re.compile(r"\b(?:must|shall|should|may|no|not|never|required|optional|prohibited|unless)\b")
 
 
 def normalize_text(value: str) -> str:
@@ -110,8 +112,14 @@ def _maximum_assignment(scores: list[list[float]]) -> list[tuple[int, int]]:
     return [(i, j) for i, j in pairs if i < rows and j < cols]
 
 
+def _obligation_terms(text: str) -> Counter[str]:
+    return Counter("must" if term == "shall" else term for term in _OBLIGATION_TERMS.findall(normalize_text(text)))
+
+
 def _classify(old: dict[str, str], new: dict[str, str], score: float) -> tuple[str, str]:
     if score >= HIGH_SIMILARITY_THRESHOLD:
+        if _obligation_terms(old["text"]) != _obligation_terms(new["text"]):
+            return "unclear", "Wording about an obligation or exception changed. Review the wording difference."
         old_tokens, new_tokens = _tokens(old["text"]), _tokens(new["text"])
         longer = max(len(old_tokens), len(new_tokens))
         if longer and (coverage := len(old_tokens & new_tokens) / longer) < HIGH_SIMILARITY_THRESHOLD:
