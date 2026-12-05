@@ -6,6 +6,7 @@ import json
 import re
 import unicodedata
 import uuid
+from collections import Counter
 from dataclasses import replace
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -209,15 +210,25 @@ def _parse_csf20_subcategories(pages: list[dict[str, Any]]) -> list[dict[str, st
     flattened = re.sub(r"\s+", " ", text).casefold()
     if "cybersecurity framework (csf) 2.0" not in flattened:
         raise HTTPException(422, "This comparison input must be the NIST Cybersecurity Framework (CSF) 2.0 document.")
+    core_heading = re.search(r"(?mi)^[ \t]*Appendix A\.[ \t]+CSF Core[ \t]*$", text)
+    if core_heading:
+        text = text[core_heading.end():]
+    tiers_heading = re.search(r"(?mi)^[ \t]*Appendix B\.[ \t]+CSF Tiers[ \t]*$", text)
+    if tiers_heading:
+        text = text[:tiers_heading.start()]
     # PDF text extractors sometimes insert spaces inside identifiers such as
     # `P R.AT -01`; normalize only the strict two-letter CSF ID pattern.
     text = re.sub(r"\b([A-Z])\s*([A-Z])\s*\.\s*([A-Z])\s*([A-Z])\s*-\s*(\d{1,2})\b",
                   lambda m: f"{m.group(1)}{m.group(2)}.{m.group(3)}{m.group(4)}-{int(m.group(5)):02d}", text)
     headers = list(re.finditer(r"(?m)^[ \t]*o\s*([A-Z]{2}\.[A-Z]{2}-\d{2})\s*:\s*(.*)$", text))
-    if len({m.group(1) for m in headers}) < 100:
-        raise HTTPException(422, f"Only {len({m.group(1) for m in headers})} CSF 2.0 subcategories could be extracted; no comparison was generated.")
+    id_counts = Counter(match.group(1) for match in headers)
+    duplicates = sorted(section_id for section_id, count in id_counts.items() if count > 1)
+    if duplicates:
+        raise HTTPException(422, f"Duplicate CSF 2.0 section IDs include {', '.join(duplicates[:5])}. No comparison was generated.")
+    parsed_ids = set(id_counts)
+    if len(parsed_ids) < 100:
+        raise HTTPException(422, f"Only {len(parsed_ids)} CSF 2.0 subcategories could be extracted; no comparison was generated.")
     expected = {row["id"] for row in NIST_CROSSWALK["frameworkSubcategories"]["csf20"]}
-    parsed_ids = {m.group(1) for m in headers}
     if parsed_ids != expected:
         raise HTTPException(422, f"The uploaded PDF did not yield the complete expected CSF 2.0 inventory ({len(parsed_ids)}/{len(expected)} sections). No comparison was generated.")
     sections: dict[str, str] = {}
