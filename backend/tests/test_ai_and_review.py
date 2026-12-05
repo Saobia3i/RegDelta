@@ -7,12 +7,11 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from sqlalchemy import select
-
 from RegDelta_ops.ai.provider import AIResult, ProviderError, Request, set_provider_override
 from RegDelta_ops.api.routers import regulatory
 from RegDelta_ops.db import admin_session
 from RegDelta_ops.models import AIRun
+from sqlalchemy import select
 
 from .conftest import ACCESS_REVIEW, MFA_POLICY, drain
 

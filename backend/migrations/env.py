@@ -1,9 +1,8 @@
 """Alembic env: migrations always run with the owner role (RegDelta_ADMIN_DATABASE_URL)."""
 from alembic import context
-from sqlalchemy import create_engine
-
 from RegDelta_ops.config import get_settings
 from RegDelta_ops.models import Base
+from sqlalchemy import create_engine
 
 target_metadata = Base.metadata
 

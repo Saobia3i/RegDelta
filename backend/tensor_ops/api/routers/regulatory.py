@@ -19,8 +19,8 @@ from ...ai.provider import Provider, ProviderError, Request, get_provider
 from ...ai.tasks import OverBudget, _check_budget, _spent_today
 from ...config import get_settings
 from ...models import AIRun
-from ...services.regulatory_compare import compare_frameworks
 from ...security.authz import Principal
+from ...services.regulatory_compare import compare_frameworks
 from ..deps import get_db, limit, principal
 
 router = APIRouter(tags=["regulatory analysis"])
@@ -127,6 +127,7 @@ async def _extract(file: UploadFile) -> tuple[list[dict[str, Any]], str, bytes]:
             raise HTTPException(415, "The selected file is not a valid PDF.")
         try:
             from io import BytesIO
+
             from pypdf import PdfReader
             reader = PdfReader(BytesIO(data), strict=True)
             if len(reader.pages) > MAX_PAGES:
@@ -288,7 +289,6 @@ async def analyze_impact(
                            "new_id": item["new_sections"][0]["id"], "new_text": item["new_sections"][0]["text"],
                            "code_similarity": item["similarity"]} for item in borderline_comparisons]
     candidates = _rank_transitions(policy_text)
-    candidate_ids = {row["rowId"] for row in candidates}
     policy_context = "\n\n".join(f"[POLICY PAGE {page['page']}]\n{page['text']}" for page in policy_pages)
     changes_context = [{k: row.get(k) for k in ("rowId", "oldId", "oldText", "newId", "newText", "type", "modifications")}
                        for row in candidates]
@@ -385,11 +385,13 @@ async def analyze_impact(
         run.cost_usd, run.status = generated.cost(settings), "succeeded"
     except ProviderError as exc:
         run.error = str(exc)[:500]
-        s.flush(); s.commit()
+        s.flush()
+        s.commit()
         raise HTTPException(exc.status_code, str(exc)) from exc
     except (ValueError, TypeError) as exc:
         run.status, run.error = "invalid_output", str(exc)[:500]
-        s.flush(); s.commit()
+        s.flush()
+        s.commit()
         raise HTTPException(502, "The model response could not be safely interpreted. No draft was created.") from exc
     audit.record(s, "regulatory.policy_impact_analyzed", tenant_id=tenant_id, actor_id=p.id, target_type="ai_run", target_id=run.id,
                  policy_sha256=policy_sha256, candidate_changes=len(candidates), mapped_changes=len(mapped), provider=run.provider, model=run.model)

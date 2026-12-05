@@ -8,7 +8,6 @@ import uuid
 import zipfile
 
 import pytest
-
 from RegDelta_ops.ingestion.scanner import EICAR
 from RegDelta_ops.ingestion.storage import get_store
 

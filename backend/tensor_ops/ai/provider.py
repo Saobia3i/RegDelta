@@ -212,7 +212,6 @@ class GeminiProvider:
         return schema
 
     def generate_structured(self, req: Request) -> AIResult:
-        from google import genai
         from google.genai import types
         t0 = time.monotonic()
         config = types.GenerateContentConfig(

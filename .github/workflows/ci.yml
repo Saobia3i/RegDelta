@@ -17,7 +17,7 @@ jobs:
         options: --health-cmd "pg_isready -U RegDelta_owner" --health-interval 5s --health-retries 10
     env:
       RegDelta_ENV: test
-      RegDelta_DATABASE_URL: postgresql+psycopg://RegDelta_app:devpass@localhost/RegDelta_test
+      RegDelta_DATABASE_URL: postgresql+psycopg://regdelta_app:devpass@localhost/RegDelta_test
       RegDelta_ADMIN_DATABASE_URL: postgresql+psycopg://RegDelta_owner:devpass@localhost/RegDelta_test
     defaults: { run: { working-directory: backend } }
     steps:
@@ -26,7 +26,7 @@ jobs:
         with: { python-version: "3.13" }
       - run: pip install -r requirements-dev.txt
       - name: Create non-owner app role (RLS applies to it)
-        run: PGPASSWORD=devpass psql -h localhost -U RegDelta_owner -d RegDelta_test -c "CREATE ROLE RegDelta_app LOGIN PASSWORD 'devpass'"
+        run: PGPASSWORD=devpass psql -h localhost -U RegDelta_owner -d RegDelta_test -c "CREATE ROLE regdelta_app LOGIN PASSWORD 'devpass'"
       - name: Lint
         run: ruff check .
       - name: SAST (bandit)
@@ -66,6 +66,6 @@ jobs:
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t RegDelta-ops:${{ github.sha }} .
+      - run: docker build -t regdelta-ops:${{ github.sha }} .
       - uses: aquasecurity/trivy-action@0.28.0
-        with: { image-ref: "RegDelta-ops:${{ github.sha }}", severity: "CRITICAL,HIGH", exit-code: "1", ignore-unfixed: true }
+        with: { image-ref: "regdelta-ops:${{ github.sha }}", severity: "CRITICAL,HIGH", exit-code: "1", ignore-unfixed: true }

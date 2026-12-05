@@ -367,3 +367,44 @@ All five fallback scenarios passed through the API harness with PostgreSQL and s
 
 Set the backup model and credentials on the deployed backend and run AI Summary against the public NIST CSF 2.0 PDF. Verify that the displayed provider is the one that completed the run.
 
+### Build and CI fixes for the AI Summary pull request
+
+- **Date** — 2026-12-05
+- **Status** — Local build and dependency audits passed. Hosted deployment is pending.
+
+#### Context
+
+The repo root had no `npm run build` script. The frontend build passed from its own directory, but GitHub Actions stopped at the npm dependency audit and Python lint checks before the container job could run.
+
+#### Changes Made
+
+Added a root build command that installs the locked frontend dependencies and invokes the frontend build. Updated SheetJS to its upstream 0.20.3 release and normalized whitespace in OLIR spreadsheet headers. Applied the Python lint fixes and updated the vulnerable `pypdf` and `dnspython` pins. Aligned the CI database username with PostgreSQL's lowercase role and used a lowercase image tag in the container job.
+
+#### Reasoning
+
+The root command matches the maintainer's requested invocation. Keeping TypeScript and Vite in the install works when the deployment sets `NODE_ENV=production`. The SheetJS upgrade normalizes workbook line endings differently, so header normalization preserves the existing NIST data.
+
+#### Files Affected
+
+- `package.json`, `frontend/package.json`, and `frontend/package-lock.json` define the root build and the patched SheetJS dependency.
+- `frontend/scripts/build-nist-regulatory-data.cjs` normalizes OLIR column headers before reading relationships.
+- `Dockerfile` uses the current Node 22 Alpine image to satisfy the installed PDF.js package's minimum Node version.
+- `.github/workflows/ci.yml` uses the actual app role and a lowercase Docker image name.
+- `backend/requirements.lock` pins `pypdf` 6.21.4 and `dnspython` 2.9.2. The remaining backend edits resolve lint findings.
+
+#### Technical Details
+
+SheetJS is pinned to the upstream tarball with integrity recorded in the npm lockfile. The CI audits and existing database privilege boundaries are retained.
+
+#### Impact
+
+A clean checkout supports `npm run build` at the repository root and writes the frontend bundle to `frontend/dist`. The build continues to generate the same NIST data apart from the generation timestamp.
+
+#### Verification
+
+Ran a clean root production build under Node 22, confirmed the generated dataset matches the previous generator output apart from its timestamp, and passed both dependency audits. Python lint, SAST, migration upgrade–downgrade–upgrade, all 100 backend tests, and the held-out AI safety evaluation passed locally.
+
+#### Remaining Issues / Next Steps
+
+Review the updated GitHub checks and retry the hosted deployment. The Render build log was unavailable from this account.
+

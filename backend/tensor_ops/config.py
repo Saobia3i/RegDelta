@@ -1,10 +1,9 @@
 """Typed configuration. Fails closed outside the local environment."""
 from __future__ import annotations
 
-import os
 import json
+import os
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
 
 _dotenv = Path(__file__).resolve().parents[2] / ".env"

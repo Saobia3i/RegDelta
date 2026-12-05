@@ -7,14 +7,13 @@ import uuid
 
 import httpx
 import pytest
-from sqlalchemy import select, text
-
 from RegDelta_ops.config import ConfigError, Settings
 from RegDelta_ops.connectors.github import GitHubConnector
 from RegDelta_ops.connectors.service import set_factory_override
 from RegDelta_ops.db import admin_session
 from RegDelta_ops.ingestion.storage import evidence_key, get_store
 from RegDelta_ops.models import Connector, EvidenceChunk, Job
+from sqlalchemy import select, text
 
 from .conftest import MFA_POLICY, drain
 
