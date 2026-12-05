@@ -111,9 +111,14 @@ def _maximum_assignment(scores: list[list[float]]) -> list[tuple[int, int]]:
 
 
 def _classify(old: dict[str, str], new: dict[str, str], score: float) -> tuple[str, str]:
+    if score >= HIGH_SIMILARITY_THRESHOLD:
+        old_tokens, new_tokens = _tokens(old["text"]), _tokens(new["text"])
+        longer = max(len(old_tokens), len(new_tokens))
+        if longer and (coverage := len(old_tokens & new_tokens) / longer) < HIGH_SIMILARITY_THRESHOLD:
+            return "unclear", f"Shared words cover only {coverage:.0%} of the longer section. Review the wording difference."
     if old["id"] == new["id"]:
-        if score >= 0.995:
-            return "unchanged", "Exact identifier and near-identical normalized text."
+        if normalize_text(old["text"]) == normalize_text(new["text"]):
+            return "unchanged", "Exact identifier and identical normalized text."
         if score >= HIGH_SIMILARITY_THRESHOLD:
             return "reworded", "Exact identifier; high text similarity with wording differences."
         if score >= MATCH_THRESHOLD:

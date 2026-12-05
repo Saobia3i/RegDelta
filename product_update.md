@@ -445,3 +445,41 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Flag substantive wording differences in high-overlap matches
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The comparison engine could label a pair as renumbered or unchanged when one section merely contained all the words from a shorter section. For example, the NIST PDF matched PR.DS-1 with PR.DS-01 at 100% overlap even though the new text adds confidentiality, integrity, and availability.
+
+#### Changes Made
+
+High-overlap pairs now go to review when the shared tokens cover less than the existing high-similarity threshold of the longer section. A same-ID pair requires equal normalized wording to be classified as unchanged.
+
+#### Reasoning
+
+Token overlap is useful for finding candidate pairs. Coverage of the longer section gives reviewers a way to distinguish a likely wording change from a simple renumbering.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/regulatory_compare.py` adds the coverage check when assigning the change type.
+- `backend/tests/test_regulatory_compare.py` exercises coverage, stable IDs, renumbering, and the upload API.
+
+#### Technical Details
+
+Pair assignment still uses the existing overlap score and current matching thresholds. The label and review flag use the longer-section coverage check. The reason reports coverage and the response includes the existing word diff.
+
+#### Impact
+
+PR.DS-1 to PR.DS-01 now appears as unclear with 50% coverage of its longer section. The API continues using the established response fields.
+
+#### Verification
+
+Reproduced the wrong label before editing. Six focused tests and backend lint passed, including uploading the bundled NIST PDF and asserting that the wording difference and review flag appear.
+
+#### Remaining Issues / Next Steps
+
+Review borderline and genuine renumbered rows on other datasets before extending the heuristic.
+
