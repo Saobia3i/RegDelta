@@ -65,11 +65,17 @@ def severity_for(result: str, risk: str) -> str:
     return "high" if risk == "high" else "medium" if risk == "medium" else "low"
 
 
+def _validate_sample_counts(samples: int, deviations: int) -> None:
+    if samples <= 0:
+        raise ValueError("at least one sample must be tested")
+    if deviations < 0 or deviations > samples:
+        raise ValueError("deviations must be between 0 and samples tested")
+
+
 def record_test(s: Session, ec: EngagementControl, *, test_date: date, samples: int, deviations: int, result: str | None,
                 population: int | None = None, procedure: str = "", notes: str = "", tester_id: uuid.UUID | None = None,
                 actor_id: uuid.UUID | None = None, owner_name: str = "") -> tuple[ControlTest, AuditException | None]:
-    if samples < 0 or deviations < 0 or deviations > samples:
-        raise ValueError("deviations must be between 0 and samples tested")
+    _validate_sample_counts(samples, deviations)
     res = classify_result(samples, deviations, result)
     if res not in ("pass", "pass_with_exception", "fail"):
         raise ValueError("result must be pass, pass_with_exception or fail")
@@ -270,17 +276,19 @@ def import_sheet(s: Session, eng: Engagement, filename: str, data: bytes, *, kin
             try:
                 samples = int(float(cell(r, "samples") or 0))
                 devs = int(float(cell(r, "deviations") or 0))
-            except ValueError:
+            except (ValueError, TypeError, OverflowError):
                 log["invalid"].append({"row": n, "issue": "samples/deviations must be numbers"})
+                continue
+            try:
+                _validate_sample_counts(samples, devs)
+            except ValueError as error:
+                log["invalid"].append({"row": n, "issue": str(error)})
                 continue
             given = _lookup(RESULTS, cell(r, "result")) if cell(r, "result") not in (None, "") else None
             if cell(r, "result") not in (None, "") and given is None:
                 log["invalid"].append({"row": n, "issue": f"unrecognised result '{cell(r, 'result')}'"})
                 continue
             td = _parse_date(cell(r, "test_date")) or date.today()
-            if devs > samples:
-                log["invalid"].append({"row": n, "issue": "more deviations than samples"})
-                continue
             for ec in targets[:1]:
                 tests.append((ec, {"test_date": td, "samples": samples, "deviations": devs, "result": given,
                                    "population": int(float(cell(r, "population"))) if cell(r, "population") not in (None, "") else None,
