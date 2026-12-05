@@ -445,3 +445,41 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Keep policy impact review counts consistent
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+Policy impact can reclassify a code-flagged ambiguous pair. The response included the updated row but still displayed the original count of ambiguous pairs.
+
+#### Changes Made
+
+Recompute change-type counts and the remaining unclear count from the final rows after model-assisted classification.
+
+#### Reasoning
+
+Consumers can use the returned counts to summarize the returned rows. Precision and recall still describe the same deterministic section relationships.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` refreshes policy-impact aggregates.
+- `backend/tests/test_regulatory_impact.py` exercises the policy-impact API after a scripted reclassification.
+
+#### Technical Details
+
+The model remains limited to previously unclear pairs. Reclassification updates labels, so the comparison's matched section IDs and relationship metrics stay stable.
+
+#### Impact
+
+The API now reports the number of items that still need classification review.
+
+#### Verification
+
+Reproduced the stale count before changing the code. The focused API test and backend lint passed. The test verifies that an attempted relabel of an already decided pair is ignored and relationship metrics remain consistent.
+
+#### Remaining Issues / Next Steps
+
+Review the results when this existing endpoint is wired into a future user-facing workflow.
+

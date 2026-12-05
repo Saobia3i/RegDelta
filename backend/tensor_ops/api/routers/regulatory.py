@@ -6,6 +6,7 @@ import json
 import re
 import unicodedata
 import uuid
+from collections import Counter
 from dataclasses import replace
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -341,6 +342,9 @@ async def analyze_impact(
                 item["classification_source"] = "model"
                 item["reason"] = rationale.strip()[:1000]
                 item["unclear_for_review"] = False
+        counts = Counter(item["change_type"] for item in framework_comparison["changes"])
+        framework_comparison["counts"] = dict(counts)
+        framework_comparison["metrics"]["unclear_count"] = counts["unclear"]
         by_id = {item.get("row_id"): item for item in data["changes"] if isinstance(item, dict)}
         mapped: list[dict[str, Any]] = []
         for row in candidates:
