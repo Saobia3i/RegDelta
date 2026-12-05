@@ -408,3 +408,40 @@ Ran a clean root production build under Node 22, confirmed the generated dataset
 
 Review the updated GitHub checks and retry the hosted deployment. The Render build log was unavailable from this account.
 
+### Generate fresh PostgreSQL credentials for CI
+
+- **Date** — 2026-12-05
+- **Status** — CI configuration updated. GitGuardian confirmation is pending.
+
+#### Context
+
+GitGuardian reported a generic password in the GitHub Actions workflow after the build checks passed. The backend test job used a fixed password for its disposable PostgreSQL service.
+
+#### Changes Made
+
+The backend job creates two random, masked passwords, starts PostgreSQL on the runner's loopback interface, creates the restricted application role, and sends both connection URLs to later steps through `GITHUB_ENV`. A cleanup step removes the test container.
+
+#### Reasoning
+
+Per-run credentials keep reusable passwords out of the workflow and preserve password authentication and row-level security during integration tests.
+
+#### Files Affected
+
+- `.github/workflows/ci.yml` starts the test database and generates its credentials at run time.
+
+#### Technical Details
+
+The owner and application roles use separate hexadecimal passwords. The setup waits for PostgreSQL's TCP listener before creating the application role. The test database is local to the GitHub runner.
+
+#### Impact
+
+Only the GitHub integration test setup changes. Deployed database configuration is independent.
+
+#### Verification
+
+Validated workflow YAML and setup shell syntax locally. GitHub Actions will exercise database connectivity and migrations.
+
+#### Remaining Issues / Next Steps
+
+Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
+
