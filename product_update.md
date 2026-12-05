@@ -388,7 +388,7 @@ The root command matches the maintainer's requested invocation. Keeping TypeScri
 
 - `package.json`, `frontend/package.json`, and `frontend/package-lock.json` define the root build and the patched SheetJS dependency.
 - `frontend/scripts/build-nist-regulatory-data.cjs` normalizes OLIR column headers before reading relationships.
-- `Dockerfile` uses the current Node 22 Alpine image to satisfy the installed PDF.js package's minimum Node version.
+- `Dockerfile` uses the current Node 22 Alpine image to satisfy PDF.js, applies available Debian updates, and removes pip from the runtime image after installing the locked dependencies.
 - `.github/workflows/ci.yml` uses the actual app role, a lowercase Docker image name, and a commit-pinned Trivy v0.36.0 action. GitHub could no longer resolve the previous action reference.
 - `backend/requirements.lock` pins `pypdf` 6.21.4 and `dnspython` 2.9.2. The remaining backend edits resolve lint findings.
 
@@ -402,7 +402,7 @@ A clean checkout supports `npm run build` at the repository root and writes the 
 
 #### Verification
 
-Ran a clean root production build under Node 22, confirmed the generated dataset matches the previous generator output apart from its timestamp, and passed both dependency audits. Python lint, SAST, migration upgrade–downgrade–upgrade, all 100 backend tests, and the held-out AI safety evaluation passed locally. The first GitHub run passed frontend, backend, and secrets checks before the container job exposed the unavailable Trivy reference.
+Ran a clean root production build under Node 22, confirmed the generated dataset matches the previous generator output apart from its timestamp, and passed both dependency audits. Python lint, SAST, migration upgrade–downgrade–upgrade, all 100 backend tests, and the held-out AI safety evaluation passed locally. GitHub also passed frontend, backend, secrets, and the Docker build. Trivy then reported fixable Debian packages and Python libraries bundled with pip, which the Dockerfile now addresses.
 
 #### Remaining Issues / Next Steps
 
