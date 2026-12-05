@@ -445,3 +445,41 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Flag malformed AI policy findings individually
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+A malformed model finding could fail the entire policy-impact response. Some invalid confidence values could also be clamped into apparent full confidence, and a boolean page value could be treated as page one.
+
+#### Changes Made
+
+Ignore malformed row IDs and flag individual findings with invalid status, confidence, or source page information. The response keeps the other assessed findings and explains why a specific item needs review.
+
+#### Reasoning
+
+Unsupported model data should neither erase a valid neighboring finding nor be presented with apparent confidence.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` validates model fields while assembling each policy-impact finding.
+- `backend/tests/test_policy_impact_validation.py` covers nonnumeric, NaN, boolean, and out-of-range confidence, malformed status and page values, and an invalid row ID.
+
+#### Technical Details
+
+Confidence is accepted only within the zero-to-one range and a boolean is rejected. Evidence quotations are checked against an integer page number. Verified quotes on otherwise flagged rows remain available for review.
+
+#### Impact
+
+Malformed findings return **Needs human review** instead of blocking the valid parts of the response.
+
+#### Verification
+
+Reproduced HTTP 502 with a malformed model reply. All six focused API cases and backend lint passed after the change.
+
+#### Remaining Issues / Next Steps
+
+Try this behavior with real model outputs when operating the policy-impact API.
+
