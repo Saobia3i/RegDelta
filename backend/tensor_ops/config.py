@@ -80,6 +80,8 @@ class Settings:
     openrouter_app_title: str = "RegDelta"
     gemini_api_key: str | None = None
     ai_model: str = "gemini-3.1-flash-lite"
+    document_fallback_provider: str | None = None
+    document_fallback_model: str | None = None
     ai_timeout_s: int = 120
     ai_max_output_tokens: int = 4000
     ai_job_budget_usd: float = 0.50
@@ -118,6 +120,18 @@ class Settings:
                 raise ConfigError("RegDelta_AI_MODEL must be set to an OpenRouter model ID")
         if self.ai_provider == "gemini" and not self.gemini_api_key:
             raise ConfigError("RegDelta_GEMINI_API_KEY is required for the gemini provider")
+        if self.document_fallback_provider or self.document_fallback_model:
+            credentials = {
+                "anthropic": self.anthropic_api_key,
+                "gemini": self.gemini_api_key,
+                "openrouter": self.openrouter_api_key,
+            }
+            if self.ai_provider == "mock" or self.document_fallback_provider == self.ai_provider:
+                raise ConfigError("Document fallback requires two different live AI providers")
+            if self.document_fallback_provider not in credentials or not self.document_fallback_model:
+                raise ConfigError("Set a supported RegDelta_DOCUMENT_FALLBACK_PROVIDER and RegDelta_DOCUMENT_FALLBACK_MODEL")
+            if not credentials[self.document_fallback_provider]:
+                raise ConfigError("Configure API credentials for the document fallback provider")
         if self.is_local:
             return
         missing = [n for n, v in {
@@ -178,6 +192,8 @@ def get_settings() -> Settings:
         openrouter_app_title=_env("RegDelta_OPENROUTER_APP_TITLE", "RegDelta"),  # type: ignore[arg-type]
         gemini_api_key=_env("RegDelta_GEMINI_API_KEY") or _env("GEMINI_API_KEY"),
         ai_model=_env_first("RegDelta_AI_MODEL", "TENSOR_AI_MODEL", default=Settings.ai_model),  # type: ignore[arg-type]
+        document_fallback_provider=_env("RegDelta_DOCUMENT_FALLBACK_PROVIDER"),
+        document_fallback_model=_env("RegDelta_DOCUMENT_FALLBACK_MODEL"),
         ai_job_budget_usd=_float("RegDelta_AI_JOB_BUDGET_USD", 0.50),
         ai_tenant_daily_budget_usd=_float("RegDelta_AI_TENANT_DAILY_BUDGET_USD", 20.0),
         ai_price_in_per_mtok=_float("RegDelta_AI_PRICE_IN_PER_MTOK", 3.0),

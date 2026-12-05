@@ -326,3 +326,44 @@ pm.cmd run build completed successfully (TypeScript check and Vite production bu
     - Mohammad Rahman, Senior Dev Lead at Telus Communications (NRB) (guided as Technical Lead)
 - **Verification:** Read back `README.md` to ensure exact phrasing and layout.
 
+### Configurable document-summary provider fallback
+
+- **Date** — 2026-12-05
+- **Status** — Implemented. A live deployment test is pending.
+
+#### Context
+
+OpenRouter rate limits and temporary availability errors could end AI Summary after the primary provider's retries. Add a second option for this workflow without changing how other AI workflows select providers.
+
+#### Changes Made
+
+Added one optional backup provider and model for `POST /v1/regulatory/analyze-upload`. The existing primary is still tried first. A rate limit, temporary outage, or classified timeout on initial generation can trigger the configured backup.
+
+#### Reasoning
+
+An explicit second provider lets operators choose a different quota and review which services may receive extracted document text. Reusing the existing adapters and citation verifier keeps the response contract and evidence checks consistent.
+
+#### Files Affected
+
+- `backend/tensor_ops/config.py` and `backend/tensor_ops/ai/provider.py` load and validate backup settings and make the existing provider adapters selectable per attempt.
+- `backend/tensor_ops/api/routers/regulatory.py` selects the backup and records the outcome of each provider attempt.
+- `.env.example` and `render.env.example` explain the opt-in settings.
+- `backend/tests/test_ai_and_review.py` covers primary success, fallback success, two provider failures, a billing error, and invalid backup citations.
+- The pre-existing budget test now patches the settings loaded by the AI task. Editing a detached settings instance stopped exercising the cap after settings began reloading on demand.
+
+#### Technical Details
+
+Set `RegDelta_DOCUMENT_FALLBACK_PROVIDER` and `RegDelta_DOCUMENT_FALLBACK_MODEL`, plus the backup provider's existing credential setting. The providers must differ. RegDelta checks the configured budgets again before sending the backup request and records an `AIRun` per provider attempted. Set shared price estimates to cover both providers when billed. The successful provider and model are returned in the existing response metadata. Citation repair, if needed, runs on the provider that returned the draft.
+
+#### Impact
+
+AI Summary can recover from a transient primary-provider failure when the backup is configured and succeeds. Billing, credentials, and invalid model output follow their existing error paths. Other workflows keep using the global primary. No database migration or frontend change is required.
+
+#### Verification
+
+All five fallback scenarios passed through the API harness with PostgreSQL and scripted providers. After correcting the existing budget test setup, all 100 backend tests passed. Live provider failover and deployment remain unverified.
+
+#### Remaining Issues / Next Steps
+
+Set the backup model and credentials on the deployed backend and run AI Summary against the public NIST CSF 2.0 PDF. Verify that the displayed provider is the one that completed the run.
+

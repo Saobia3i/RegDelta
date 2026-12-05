@@ -1,12 +1,16 @@
 """AI safety (citations, schema, injection, budgets) and human review gates."""
 from __future__ import annotations
 
+import hashlib
 import uuid
+from dataclasses import replace
 from typing import Any
 
+import pytest
 from sqlalchemy import select
 
-from RegDelta_ops.ai.provider import AIResult, Request, set_provider_override
+from RegDelta_ops.ai.provider import AIResult, ProviderError, Request, set_provider_override
+from RegDelta_ops.api.routers import regulatory
 from RegDelta_ops.db import admin_session
 from RegDelta_ops.models import AIRun
 
@@ -40,6 +44,72 @@ def base_output(req: Request, **over: Any) -> dict:
 def runs_for(evidence_id: str) -> list[AIRun]:
     with admin_session() as s:
         return [r for r in s.execute(select(AIRun)).scalars() if evidence_id in r.input_refs]
+
+
+@pytest.mark.parametrize(
+    ("primary_status", "fallback_status", "fallback_quote_valid", "expected_status", "fallback_calls"),
+    [
+        (None, None, True, 200, 0),
+        (429, None, True, 200, 1),
+        (503, 503, True, 503, 1),
+        (402, None, True, 402, 0),
+        (429, None, False, 502, 2),
+    ],
+)
+def test_document_summary_fallback(
+    api, monkeypatch, primary_status, fallback_status, fallback_quote_valid, expected_status, fallback_calls
+):
+    source = f"Review access permissions every quarter. Reference {uuid.uuid4()}."
+
+    def generate(status, quote):
+        def response(_request):
+            if status:
+                raise ProviderError("Scripted provider error", status_code=status)
+            return {
+                "summary": "Review access every quarter.",
+                "bangla_summary": "প্রতি ত্রৈমাসিকে প্রবেশাধিকার পর্যালোচনা করুন।",
+                "key_actions": [{"action": "Review access quarterly", "owner_suggestion": "IT"}],
+                "citations": [{"page": 1, "quote": quote, "supports": "Quarterly review"}],
+                "needs_human_review": True,
+            }
+        return response
+
+    primary = Scripted(generate(primary_status, source))
+    primary.name, primary.model = "openrouter", "primary-test-model"
+    backup = Scripted(generate(fallback_status, source if fallback_quote_valid else "Fabricated citation."))
+    backup.name, backup.model = "gemini", "backup-test-model"
+    settings = replace(
+        regulatory.get_settings(), ai_provider=primary.name, ai_model=primary.model,
+        document_fallback_provider=backup.name, document_fallback_model=backup.model,
+    )
+    monkeypatch.setattr(regulatory, "get_settings", lambda: settings)
+
+    def get_provider(backup_settings=None):
+        if backup_settings is None:
+            return primary
+        assert (backup_settings.ai_provider, backup_settings.ai_model) == (backup.name, backup.model)
+        return backup
+
+    monkeypatch.setattr(regulatory, "get_provider", get_provider)
+    raw = source.encode()
+    resp = api(
+        "lead", "POST", "/v1/regulatory/analyze-upload", data={"tenant_id": str(api.ids["acme"])},
+        files={"file": ("source.txt", raw, "text/plain")},
+    )
+    assert resp.status_code == expected_status, resp.text
+    assert (primary.calls, backup.calls) == (1, fallback_calls)
+    runs = {run.provider: run for run in runs_for("sha256:" + hashlib.sha256(raw).hexdigest())}
+    assert runs[primary.name].status == ("failed" if primary_status else "succeeded")
+    assert (backup.name in runs) == bool(fallback_calls)
+    if expected_status == 200:
+        response = resp.json()
+        assert response["run"]["provider"] == (backup.name if fallback_calls else primary.name)
+        assert response["result"]["citations"][0]["quote"] == source
+    elif fallback_status:
+        assert "both openrouter and gemini" in resp.json()["detail"]
+        assert runs[backup.name].status == "failed"
+    elif fallback_calls:
+        assert runs[backup.name].status == "invalid_output"
 
 
 def test_mock_review_proposes_with_verified_citations(api):
@@ -122,15 +192,13 @@ def test_insufficient_evidence_path(api):
 
 
 def test_budget_enforced(api, monkeypatch):
-    from RegDelta_ops.config import get_settings
-    s = get_settings()
-    object.__setattr__(s, "ai_job_budget_usd", 0.000001)
-    try:
-        eng = api.engagement("acme")
-        ev = api.upload("client_a", eng["id"], "budget.txt", ("budget " + MFA_POLICY).encode())
-        assert ev["artifacts"] == [] and ev["status"] == "expert_review"
-    finally:
-        object.__setattr__(s, "ai_job_budget_usd", 0.50)
+    from RegDelta_ops.ai import tasks
+
+    settings = replace(tasks.get_settings(), ai_job_budget_usd=0.000001)
+    monkeypatch.setattr(tasks, "get_settings", lambda: settings)
+    eng = api.engagement("acme")
+    ev = api.upload("client_a", eng["id"], "budget.txt", ("budget " + MFA_POLICY).encode())
+    assert ev["artifacts"] == [] and ev["status"] == "expert_review"
 
 
 def test_anthropic_adapter_uses_structured_outputs(monkeypatch):
