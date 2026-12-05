@@ -445,3 +445,41 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Reject content-free and materially altered source quotes
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The quote verifier accepted punctuation when it appeared on the cited page. Near-verbatim alignment could also repair a changed deadline or obligation word and return a source passage whose meaning differed from the model's quote.
+
+#### Changes Made
+
+Require at least one letter or number in a cited quote. Reject approximate matches when their changed tokens include digits or selected obligation, negation, or timing words.
+
+#### Reasoning
+
+Formatting and spelling repairs should preserve the intended evidence. Numbers and requirement words can change the meaning of a draft action.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` strengthens the shared quote verifier.
+- `backend/tests/test_regulatory_quotes.py` covers punctuation, zero-width text, changed numbers and obligation words, and legitimate short and near-verbatim quotes.
+
+#### Technical Details
+
+The material-token check applies after an approximate alignment candidate meets the existing similarity threshold. It inspects changed tokens on both sides of that alignment.
+
+#### Impact
+
+Document summaries and policy impact share the stricter verifier. A spelling typo can still resolve to the original source passage.
+
+#### Verification
+
+Reproduced the acceptance of punctuation, a different deadline, and a different obligation before the change. All 14 focused verifier and summary fallback cases and backend lint passed.
+
+#### Remaining Issues / Next Steps
+
+Context and applicability still require human review even when a citation passes verification.
+
