@@ -445,3 +445,44 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Keep verified draft items when a citation fails
+
+- **Date** — 2026-12-05
+- **Status** — Implemented in the local checkout.
+
+#### Context
+
+The same accepted NIST PDF produced a summary in one run and no result in another. A single unverifiable AI citation previously withheld the entire draft, including any items supported by verified quotes.
+
+#### Changes Made
+
+The AI now links the English and Bangla summaries and each draft action to citation IDs. The backend checks those references independently. The UI keeps usable results visible, marks affected items **Needs review**, and omits unverified quotes. The entire draft is withheld when no cited evidence verifies.
+
+#### Reasoning
+
+The reviewer can see which items have evidence and which still need a check. Citation repair uses the existing budget and provider so a repair failure can preserve an already verified result.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` defines the updated summary and repair schemas, checks references, and records repair outcomes.
+- `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx` displays review flags and source page numbers for each item.
+- `backend/tests/test_ai_and_review.py` covers mixed results, repair outcomes, and withholding when all quotes fail.
+
+#### Technical Details
+
+The summary response keeps the existing fields and adds item-level evidence metadata. Both summaries are withheld when their shared references contain no verified evidence. A single optional repair can replace quotes only for failed citation IDs on their original pages. Existing verified quotes and draft wording are preserved during repair. The original and repair calls are included in available usage telemetry.
+
+#### Impact
+
+AI Summary can show a partial draft when at least one item has verified evidence. Reviewer judgment is still required when deciding whether the passage supports the recommendation.
+
+#### Verification
+
+Eight focused backend cases, Python lint, and the TypeScript/Vite production build passed. Restarted the local backend and uploaded the bundled NIST PDF through the frontend proxy. Comparison returned 106 sections and the live Gemini response returned both summaries with four verified quotes.
+
+The backend suite passed 94 tests with nine demo-pack tests collected separately. Eight demo-pack tests passed. The Type II spreadsheet import assertion failed when run with its module, and the same failure reproduced on the unmodified checkout.
+
+#### Remaining Issues / Next Steps
+
+Mixed verification and complete rejection were exercised with scripted model output because the live Gemini smoke run returned fully verified citations.
+

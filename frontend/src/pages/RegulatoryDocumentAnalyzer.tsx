@@ -41,12 +41,15 @@ type FrameworkComparison = {
   };
   old_version_source: { file: string; url: string; version: string; sha256: string } | null;
 };
+type Citation = { id: string; page: number; quote: string; supports: string };
+type ItemEvidence = { citation_ids: string[]; needs_human_review: boolean; unverified_pages: number[] };
 type DocumentResult = {
   result: {
-    summary: string;
-    bangla_summary: string;
-    key_actions: { action: string; owner_suggestion: string }[];
-    citations: { page: number; quote: string; supports: string }[];
+    summary: string | null;
+    bangla_summary: string | null;
+    summary_evidence: ItemEvidence;
+    key_actions: ({ action: string; owner_suggestion: string } & ItemEvidence)[];
+    citations: Citation[];
     needs_human_review: boolean;
   };
   run: {
@@ -67,6 +70,23 @@ type DocumentResult = {
     sha256: string;
   };
 };
+
+function EvidenceStatus({ evidence, citations }: { evidence: ItemEvidence; citations: Citation[] }) {
+  const pages = [...new Set(citations.filter((citation) => evidence.citation_ids.includes(citation.id)).map((citation) => citation.page))];
+  return (
+    <p className="rd-chart-note">
+      {evidence.needs_human_review && (
+        <>
+          <strong className="rd-impact-status needs_human_review">Needs review</strong>{" "}
+          {evidence.unverified_pages.length
+            ? `Could not verify a quote on ${evidence.unverified_pages.length === 1 ? "page" : "pages"} ${evidence.unverified_pages.join(", ")}.`
+            : "One or more source references could not be verified."}
+        </>
+      )}
+      {pages.length > 0 && ` Verified quote${pages.length === 1 ? " on page" : "s on pages"} ${pages.join(", ")}.`}
+    </p>
+  );
+}
 
 export default function RegulatoryDocumentAnalyzer() {
   const me = useMe();
@@ -139,6 +159,8 @@ export default function RegulatoryDocumentAnalyzer() {
   const hasInput = !!file;
   const shownChanges = comparison?.changes.slice(0, showAllDiff ? comparison.changes.length : 8) || [];
   const verifiedCitations = analysis?.result.citations.length || 0;
+  const hasUnverifiedItems = analysis && (analysis.result.summary_evidence.needs_human_review
+    || analysis.result.key_actions.some((action) => action.needs_human_review));
   const pipeline = [
     {
       n: "01",
@@ -157,9 +179,9 @@ export default function RegulatoryDocumentAnalyzer() {
     {
       n: "03",
       title: "AI summary",
-      state: analysis ? "done" : "pending",
-      badge: analysis ? "Live model response" : "Awaiting successful model call",
-      body: analysis ? "The summary was generated from the uploaded PDF text." : "A rate-limited or failed request creates no summary.",
+      state: analysis?.result.summary ? "done" : analysis ? "partial" : "pending",
+      badge: analysis?.result.summary ? "Live model response" : analysis ? "Summary withheld" : "Awaiting successful model call",
+      body: analysis?.result.summary ? "The summary was generated from the uploaded PDF text." : "A summary requires verified source evidence.",
     },
     {
       n: "04",
@@ -171,7 +193,7 @@ export default function RegulatoryDocumentAnalyzer() {
     {
       n: "05",
       title: "Verify citations",
-      state: analysis ? "done" : "pending",
+      state: hasUnverifiedItems ? "partial" : analysis ? "done" : "pending",
       badge: analysis ? verifiedCitations + " verified quotes" : "After AI response",
       body: "The backend checks each quote against its exact extracted PDF page.",
     },
@@ -329,15 +351,32 @@ export default function RegulatoryDocumentAnalyzer() {
             <article><small>MODEL LATENCY</small><b>{(analysis.run.latency_ms / 1000).toFixed(2)} s</b></article>
             <article><small>HUMAN REVIEW</small><b>{analysis.result.needs_human_review ? "Required" : "Recommended"}</b></article>
           </div>
-          <div className="rd-result-grid">
-            <article className="rd-result-card"><span className="rd-kicker">SOURCE SUMMARY · DRAFT</span><p>{analysis.result.summary}</p></article>
-            <article className="rd-result-card rd-bangla-card"><span className="rd-kicker">BANGLA SUMMARY · DRAFT</span><p lang="bn">{analysis.result.bangla_summary}</p><small>Bangla reviewer approval is required before client use.</small></article>
-          </div>
+          {analysis.result.summary ? (
+            <div className="rd-result-grid">
+              <article className="rd-result-card">
+                <span className="rd-kicker">SOURCE SUMMARY · DRAFT</span>
+                <p>{analysis.result.summary}</p>
+              </article>
+              <article className="rd-result-card rd-bangla-card">
+                <span className="rd-kicker">BANGLA SUMMARY · DRAFT</span>
+                <p lang="bn">{analysis.result.bangla_summary}</p>
+                <small>Bangla reviewer approval is required before client use.</small>
+              </article>
+            </div>
+          ) : <p>The English and Bangla summaries were withheld because their evidence could not be verified.</p>}
+          <EvidenceStatus evidence={analysis.result.summary_evidence} citations={analysis.result.citations} />
           <div className="rd-fix-grid">
-            {analysis.result.key_actions.map((action, index) => <section key={index}><span className="rd-kicker">DRAFT ACTION {index + 1}</span><p>{action.action}</p><small>Suggested owner: {action.owner_suggestion}</small></section>)}
+            {analysis.result.key_actions.map((action, index) => (
+              <section key={index}>
+                <span className="rd-kicker">DRAFT ACTION {index + 1}</span>
+                <p>{action.action}</p>
+                <small>Suggested owner: {action.owner_suggestion}</small>
+                <EvidenceStatus evidence={action} citations={analysis.result.citations} />
+              </section>
+            ))}
           </div>
           <div className="rd-change-list">
-            {analysis.result.citations.map((citation, index) => <article className="rd-change-card" key={index}><header><div><span className="rd-kicker">SOURCE CITATION {index + 1} · PAGE {citation.page}</span><h3>Verified against uploaded PDF</h3></div><span className="rd-impact-status evidence_found">Exact quote verified</span></header><blockquote>{citation.quote}</blockquote><small>{citation.supports}</small></article>)}
+            {analysis.result.citations.map((citation, index) => <article className="rd-change-card" key={citation.id}><header><div><span className="rd-kicker">SOURCE CITATION {index + 1} · PAGE {citation.page}</span><h3>Verified against uploaded PDF</h3></div><span className="rd-impact-status evidence_found">Exact quote verified</span></header><blockquote>{citation.quote}</blockquote><small>{citation.supports}</small></article>)}
           </div>
           <p className="rd-chart-note">Exact quote checks prove that each quotation appears on the stated extracted PDF page. They do not prove legal interpretation or action quality.</p>
           <div className="rd-model-run">

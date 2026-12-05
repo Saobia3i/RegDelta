@@ -13,7 +13,7 @@ from RegDelta_ops.db import admin_session
 from RegDelta_ops.models import AIRun
 from sqlalchemy import select
 
-from .conftest import ACCESS_REVIEW, MFA_POLICY, drain
+from .conftest import ACCESS_REVIEW, MFA_POLICY, drain, make_pdf
 
 
 class Scripted:
@@ -67,8 +67,9 @@ def test_document_summary_fallback(
             return {
                 "summary": "Review access every quarter.",
                 "bangla_summary": "প্রতি ত্রৈমাসিকে প্রবেশাধিকার পর্যালোচনা করুন।",
-                "key_actions": [{"action": "Review access quarterly", "owner_suggestion": "IT"}],
-                "citations": [{"page": 1, "quote": quote, "supports": "Quarterly review"}],
+                "summary_citation_ids": ["C1"],
+                "key_actions": [{"action": "Review access quarterly", "owner_suggestion": "IT", "citation_ids": ["C1"]}],
+                "citations": [{"id": "C1", "page": 1, "quote": quote, "supports": "Quarterly review"}],
                 "needs_human_review": True,
             }
         return response
@@ -109,6 +110,68 @@ def test_document_summary_fallback(
         assert runs[backup.name].status == "failed"
     elif fallback_calls:
         assert runs[backup.name].status == "invalid_output"
+        assert runs[backup.name].input_tokens == 200
+        assert "none of its cited quotes" in resp.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("repair_outcome", "summary_has_evidence"), [("invalid", True), ("unavailable", False), ("valid", False)]
+)
+def test_document_summary_preserves_verified_items(api, monkeypatch, repair_outcome, summary_has_evidence):
+    review_quote = f"Review access permissions every quarter. Reference {uuid.uuid4()}."
+    revoke_quote = "Revoke access when employees leave."
+    fabricated_quote = "Revoke all access within 24 hours."
+
+    def generate(request):
+        if "summary" not in request.schema["properties"]:
+            if repair_outcome == "unavailable":
+                raise ProviderError("Provider unavailable", status_code=503)
+            return {"citations": [
+                {"id": "C1", "page": 1, "quote": "Do not replace the verified quote."},
+                {"id": "C2", "page": 1, "quote": revoke_quote if repair_outcome == "valid" else fabricated_quote},
+            ]}
+        return {
+            "summary": "The policy requires periodic access review.",
+            "bangla_summary": "নীতি অনুযায়ী নিয়মিত প্রবেশাধিকার পর্যালোচনা করতে হবে।",
+            "summary_citation_ids": ["C1"] if summary_has_evidence else ["C3"],
+            "key_actions": [
+                {"action": "Review access quarterly", "owner_suggestion": "IT", "citation_ids": ["C1"]},
+                {"action": "Review offboarding deadlines", "owner_suggestion": "IT", "citation_ids": ["C2"]},
+            ],
+            "citations": [
+                {"id": "C1", "page": 1, "quote": review_quote, "supports": "Quarterly review"},
+                {"id": "C2", "page": 1, "quote": fabricated_quote, "supports": "Offboarding"},
+                {"id": "C3", "page": 13, "quote": review_quote, "supports": "Summary"},
+            ],
+            "needs_human_review": False,
+        }
+
+    provider = Scripted(generate)
+    settings = replace(regulatory.get_settings(), ai_provider="gemini")
+    monkeypatch.setattr(regulatory, "get_settings", lambda: settings)
+    monkeypatch.setattr(regulatory, "get_provider", lambda: provider)
+    raw = make_pdf([review_quote, revoke_quote])
+    response = api.ok(
+        "lead", "POST", "/v1/regulatory/analyze-upload", data={"tenant_id": str(api.ids["acme"])},
+        files={"file": ("source.pdf", raw, "application/pdf")},
+    )
+    result = response["result"]
+    assert provider.calls == 2
+    assert fabricated_quote not in str(result)
+    assert result["needs_human_review"] is True
+    assert bool(result["summary"]) == bool(result["bangla_summary"]) == summary_has_evidence
+    assert result["summary_evidence"]["unverified_pages"] == ([] if summary_has_evidence else [13])
+    assert result["key_actions"][0]["needs_human_review"] is False
+    assert result["key_actions"][0]["citation_ids"] == ["C1"]
+    assert result["citations"][0]["quote"] == review_quote
+    if repair_outcome == "valid":
+        assert result["key_actions"][1]["needs_human_review"] is False
+        assert result["key_actions"][1]["citation_ids"] == ["C2"]
+        assert result["citations"][1]["quote"] == revoke_quote
+    else:
+        assert result["key_actions"][1]["needs_human_review"] is True
+        assert result["key_actions"][1]["unverified_pages"] == [1]
+        assert [citation["id"] for citation in result["citations"]] == ["C1"]
 
 
 def test_mock_review_proposes_with_verified_citations(api):
