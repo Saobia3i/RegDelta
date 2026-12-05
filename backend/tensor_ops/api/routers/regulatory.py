@@ -341,7 +341,10 @@ async def analyze_impact(
                 item["classification_source"] = "model"
                 item["reason"] = rationale.strip()[:1000]
                 item["unclear_for_review"] = False
-        by_id = {item.get("row_id"): item for item in data["changes"] if isinstance(item, dict)}
+        by_id = {
+            item["row_id"]: item for item in data["changes"]
+            if isinstance(item, dict) and isinstance(item.get("row_id"), str)
+        }
         mapped: list[dict[str, Any]] = []
         for row in candidates:
             item = by_id.get(row["rowId"])
@@ -350,26 +353,38 @@ async def analyze_impact(
                         "confidence": 0.0, "policy_quote": "", "policy_quote_page": 1,
                         "recommended_policy_change": "Consultant review required.", "remediation_task": "Review this NIST change against the client's policy."}
             status = item.get("impact_status")
-            if status not in {"evidence_found", "evidence_missing", "conflict", "needs_human_review"}:
+            notes: list[str] = []
+            if not isinstance(status, str) or status not in {"evidence_found", "evidence_missing", "conflict", "needs_human_review"}:
                 status = "needs_human_review"
+                notes.append("The model supplied an invalid impact status.")
             policy_quote = item.get("policy_quote") if isinstance(item.get("policy_quote"), str) else ""
             page_no = item.get("policy_quote_page", 1)
-            policy_source = next((x["text"] for x in policy_pages if x["page"] == page_no), "")
+            policy_source = next((x["text"] for x in policy_pages if x["page"] == page_no), "") if type(page_no) is int else ""
             verified_policy_quote = _exact_source_quote(policy_quote, policy_source) if policy_quote.strip() else None
-            verification_note = "Verified against source text" if verified_policy_quote else ""
+            if verified_policy_quote:
+                notes.append("Verified against source text.")
             if status in {"evidence_found", "conflict"} and not verified_policy_quote:
                 status = "needs_human_review"
-                verification_note = "The model's policy quote could not be verified; inspect the original policy."
+                notes.append("The model's policy quote could not be verified; inspect the original policy.")
             elif policy_quote and not verified_policy_quote:
                 status = "needs_human_review"
-                verification_note = "An unverified policy quote was omitted; inspect the original policy."
+                notes.append("An unverified policy quote was omitted; inspect the original policy.")
+            raw_confidence = item.get("confidence")
+            try:
+                confidence = float(raw_confidence)
+            except (TypeError, ValueError, OverflowError):
+                confidence = -1.0
+            if isinstance(raw_confidence, bool) or not 0.0 <= confidence <= 1.0:
+                confidence = 0.0
+                status = "needs_human_review"
+                notes.append("The model supplied an invalid confidence score.")
             mapped.append({
                 "row_id": row["rowId"], "old_id": row.get("oldId"), "old_text": row.get("oldText", ""),
                 "new_id": row.get("newId"), "new_text": row.get("newText", ""), "change_type": row.get("type", "Changed"),
                 "impact_status": status, "rationale": str(item.get("rationale", "Consultant review required.")),
-                "confidence": max(0.0, min(1.0, float(item.get("confidence", 0) or 0))),
+                "confidence": confidence,
                 "policy_quote": verified_policy_quote or "", "policy_quote_page": page_no if verified_policy_quote else None,
-                "verification_note": verification_note,
+                "verification_note": " ".join(notes),
                 "recommended_policy_change": str(item.get("recommended_policy_change", "Consultant review required.")),
                 "remediation_task": str(item.get("remediation_task", "Review this change with the policy owner.")),
                 "relevance_score": row["policy_relevance"],
