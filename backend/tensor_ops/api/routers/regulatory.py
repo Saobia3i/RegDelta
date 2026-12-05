@@ -27,6 +27,9 @@ router = APIRouter(tags=["regulatory analysis"])
 MAX_BYTES = 12 * 1024 * 1024
 MAX_CHARS = 100_000
 MAX_PAGES = 120
+_SENSITIVE_QUOTE_WORDS = frozenset(
+    "after before cannot except least may most must never no not only optional prohibited required shall should unless within".split()
+)
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object", "additionalProperties": False,
     "required": ["summary", "bangla_summary", "key_actions", "citations", "needs_human_review"],
@@ -87,7 +90,9 @@ def _normalized(value: str) -> str:
 def _exact_source_quote(quote: str, source: str) -> str | None:
     """Repair near-verbatim model quotes only by returning an exact page substring."""
     normalized_quote = _normalized(quote)
-    if normalized_quote and normalized_quote in _normalized(source):
+    if not any(character.isalnum() for character in normalized_quote):
+        return None
+    if normalized_quote in _normalized(source):
         return quote
     token_pattern = re.compile(r"[^\W_]+|[^\w\s]", re.UNICODE)
     quote_tokens = [_normalized(m.group()).casefold() for m in token_pattern.finditer(normalized_quote)]
@@ -107,8 +112,17 @@ def _exact_source_quote(quote: str, source: str) -> str | None:
     end = start + len(quote_tokens)
     if start < 0 or end > len(source_tokens):
         return None
-    score = SequenceMatcher(None, quote_tokens, source_tokens[start:end], autojunk=False).ratio()
-    if score < 0.94:
+    aligned_tokens = source_tokens[start:end]
+    alignment = SequenceMatcher(None, quote_tokens, aligned_tokens, autojunk=False)
+    if alignment.ratio() < 0.94:
+        return None
+    changed_tokens: set[str] = set()
+    for tag, quote_start, quote_end, source_start, source_end in alignment.get_opcodes():
+        if tag != "equal":
+            changed_tokens.update(quote_tokens[quote_start:quote_end])
+            changed_tokens.update(aligned_tokens[source_start:source_end])
+    if (changed_tokens & _SENSITIVE_QUOTE_WORDS
+            or any(character.isdecimal() for token in changed_tokens for character in token)):
         return None
     first, last = source_matches[start], source_matches[end - 1]
     return source[first.start():last.end()]
