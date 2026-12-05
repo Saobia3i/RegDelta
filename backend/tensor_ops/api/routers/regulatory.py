@@ -28,11 +28,12 @@ from ...ai.provider import (
 )
 from ...ai.tasks import OverBudget, _check_budget, _spent_today
 from ...config import get_settings
+from ...ingestion.scanner import ScanError, get_scanner
 from ...jobs.queue import enqueue
-from ...models import AIRun, Policy, RegulatoryFinding, RegulatoryWatchSource
+from ...models import AIRun, Policy, RegulatoryFinding, RegulatoryWatchSource, TenantRegulatoryProfile
 from ...security.authz import Principal, get_scoped
 from ...services.regulatory_compare import compare_frameworks, resolve_unclear_matches
-from ...services.regulatory_watch import check_watch_source, ensure_default_watch_source
+from ...services.regulatory_watch import check_watch_source, ensure_default_watch_source, validate_watch_url
 from ..deps import get_db, limit, principal
 
 router = APIRouter(tags=["regulatory analysis"])
@@ -81,7 +82,8 @@ _BANNED_COMPLIANCE = re.compile(
     r"\b(is|are|fully|now|remains?|becomes?)\s+(legally\s+|soc\s*2\s+|iso\s*27001\s+|nist\s+)?(compliant|certified)\b"
     r"|\b(fully|legally)\s+(compliant|certified)\b"
     r"|\bpass(es|ed)?\s+the\s+audit\b"
-    r"|\bguarantee(s|d)?\s+(compliance|certification)\b",
+    r"|\bguarantee(s|d)?\s+(compliance|certification)\b"
+    r"|সম্পূর্ণ\s+কমপ্লায়েন্ট|আইনত\s+কমপ্লায়েন্ট|কমপ্লায়েন্ট|সার্টিফাইড|অডিট\s+পাস",
     re.I,
 )
 _LOW_CONFIDENCE_THRESHOLD = 0.55
@@ -250,6 +252,54 @@ def _check_summary_quality(
     }
 
 
+def _split_policy_sections(text: str) -> list[dict[str, Any]]:
+    """Split Markdown/plain policy text by headings so each section gets a stable 1-based section index and title."""
+    lines = text.splitlines()
+    sections: list[dict[str, Any]] = []
+    cur_title = "General"
+    cur_lines: list[str] = []
+    for line in lines:
+        m = re.match(r"^\s{0,3}#{1,4}\s+(.+?)\s*$", line)
+        if m and cur_lines and any(x.strip() for x in cur_lines):
+            sections.append({"page": len(sections) + 1, "section": cur_title, "text": "\n".join(cur_lines).strip()})
+            cur_title = m.group(1).strip()[:120]
+            cur_lines = [line]
+        else:
+            if m and not any(x.strip() for x in cur_lines):
+                cur_title = m.group(1).strip()[:120]
+            cur_lines.append(line)
+    if cur_lines and any(x.strip() for x in cur_lines):
+        sections.append({"page": len(sections) + 1, "section": cur_title, "text": "\n".join(cur_lines).strip()})
+    return sections or [{"page": 1, "section": "Policy", "text": text.strip()}]
+
+
+def _generate_with_failover(
+    provider: Provider,
+    req: Request,
+    settings: Any,
+    *,
+    allow_failover: bool = True,
+) -> Any:
+    """Invoke provider.generate_structured with automatic cloud failover on transient 429/503/504 errors."""
+    try:
+        return provider.generate_structured(req)
+    except ProviderError as primary_err:
+        if not allow_failover or primary_err.status_code not in (429, 503, 504):
+            raise
+        fallbacks = resolve_cloud_fallbacks(settings, exclude={provider.name})
+        if not fallbacks:
+            raise
+        last_err: ProviderError = primary_err
+        for candidate in fallbacks:
+            try:
+                return candidate.generate_structured(req)
+            except ProviderError as fb_err:
+                last_err = fb_err
+                if fb_err.status_code not in (429, 503, 504):
+                    raise
+        raise last_err
+
+
 def _serialize_finding(f: RegulatoryFinding) -> dict[str, Any]:
     return {
         "id": str(f.id),
@@ -278,6 +328,7 @@ def _serialize_finding(f: RegulatoryFinding) -> dict[str, Any]:
         "reviewer_comment": f.reviewer_comment,
         "reviewed_at": f.reviewed_at.isoformat() if f.reviewed_at else None,
         "revision_count": f.revision_count,
+        "revision_history": f.revision_history or [],
         "version": f.version,
         "created_at": f.created_at.isoformat() if f.created_at else None,
         "updated_at": f.updated_at.isoformat() if f.updated_at else None,
@@ -340,6 +391,12 @@ async def _extract(file: UploadFile) -> tuple[list[dict[str, Any]], str, bytes]:
         raise HTTPException(400, "Choose a file to analyze.")
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "File exceeds the 12 MB analysis limit.")
+    try:
+        scan = get_scanner().scan(data)
+    except ScanError as exc:
+        raise HTTPException(503, f"Malware scanner unavailable: {exc}") from exc
+    if not scan.clean:
+        raise HTTPException(422, f"Uploaded file was rejected by the malware scanner ({scan.detail}).")
     name = (file.filename or "").lower()
     is_pdf = data.startswith(b"%PDF-")
     if name.endswith(".pdf") or file.content_type == "application/pdf" or is_pdf:
@@ -461,6 +518,65 @@ def list_ai_providers(p: Principal = Depends(principal)) -> dict[str, Any]:
     return describe_available_providers(get_settings())
 
 
+class ClientProfileIn(BaseModel):
+    tenant_id: uuid.UUID
+    industry: str = Field(default="Financial Services / Banking", max_length=80)
+    policy_tone: str = Field(default="formal_regulatory", max_length=60)
+    jurisdiction: str = Field(default="NIST CSF 2.0", max_length=120)
+    preferred_language: str = Field(default="bilingual_en_bn", max_length=40)
+
+
+@router.get("/regulatory/profile")
+def get_regulatory_profile(
+    tenant_id: uuid.UUID,
+    p: Principal = Depends(principal),
+    s: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Load the tenant's saved client profile defaults for Step 4 drafting."""
+    p.require(tenant_id, "ai.run")
+    row = s.execute(select(TenantRegulatoryProfile).where(TenantRegulatoryProfile.tenant_id == tenant_id)).scalar_one_or_none()
+    if row is None:
+        return {
+            "industry": "Financial Services / Banking",
+            "policy_tone": "formal_regulatory",
+            "jurisdiction": "NIST CSF 2.0",
+            "preferred_language": "bilingual_en_bn",
+        }
+    return {
+        "industry": row.industry,
+        "policy_tone": row.policy_tone,
+        "jurisdiction": row.jurisdiction,
+        "preferred_language": row.preferred_language,
+    }
+
+
+@router.put("/regulatory/profile")
+def save_regulatory_profile(
+    body: ClientProfileIn,
+    p: Principal = Depends(principal),
+    s: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Persist the tenant's default client profile for Step 4 profile-aware drafting."""
+    p.require(body.tenant_id, "ai.run")
+    row = s.execute(select(TenantRegulatoryProfile).where(TenantRegulatoryProfile.tenant_id == body.tenant_id)).scalar_one_or_none()
+    if row is None:
+        row = TenantRegulatoryProfile(tenant_id=body.tenant_id)
+        s.add(row)
+    row.industry = body.industry.strip()[:80]
+    row.policy_tone = body.policy_tone.strip()[:60]
+    row.jurisdiction = body.jurisdiction.strip()[:120]
+    row.preferred_language = body.preferred_language.strip()[:40]
+    audit.record(s, "regulatory.profile.updated", tenant_id=body.tenant_id, actor_id=p.id,
+                 target_type="tenant_regulatory_profile", target_id=row.id, industry=row.industry, jurisdiction=row.jurisdiction)
+    s.commit()
+    return {
+        "industry": row.industry,
+        "policy_tone": row.policy_tone,
+        "jurisdiction": row.jurisdiction,
+        "preferred_language": row.preferred_language,
+    }
+
+
 @router.get("/regulatory/policies")
 def list_regulatory_policies(
     tenant_id: uuid.UUID,
@@ -551,6 +667,11 @@ def create_watch_source(
     s: Session = Depends(get_db),
 ) -> dict[str, Any]:
     p.require(body.tenant_id, "ai.run")
+    if body.source_type == "url":
+        try:
+            validate_watch_url(body.source_uri)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
     src = RegulatoryWatchSource(
         tenant_id=body.tenant_id,
         name=body.name.strip(),
@@ -692,13 +813,13 @@ async def analyze_impact(
         policy_text = (pol.body_markdown or "").strip()
         if not policy_text:
             raise HTTPException(422, "Selected workspace policy has no text.")
-        policy_pages = [{"page": 1, "text": policy_text}]
+        policy_pages = _split_policy_sections(policy_text)
         policy_type, policy_name = "Workspace Policy", pol.title[:160]
         is_sample = is_sample or "sample" in pol.title.lower()
         policy_sha256 = hashlib.sha256(policy_text.encode("utf-8")).hexdigest()
     elif use_sample_policy:
         policy_text, sample_name = _load_sample_policy()
-        policy_pages = [{"page": 1, "text": policy_text}]
+        policy_pages = _split_policy_sections(policy_text)
         policy_type, policy_name = "SAMPLE Synthetic Policy", f"SAMPLE · {sample_name}"
         is_sample = True
         policy_sha256 = hashlib.sha256(policy_text.encode("utf-8")).hexdigest()
@@ -708,7 +829,7 @@ async def analyze_impact(
             raise HTTPException(400, "Upload a client policy, select a workspace/sample policy, or enter policy text to analyze.")
         if len(policy_text) > MAX_CHARS:
             raise HTTPException(413, f"Policy text exceeds {MAX_CHARS:,} characters.")
-        policy_pages = [{"page": 1, "text": policy_text}]
+        policy_pages = _split_policy_sections(policy_text)
         policy_type, policy_name = "Policy text", policy_label.strip()[:120] or "User-provided policy"
         policy_sha256 = hashlib.sha256(policy_text.encode("utf-8")).hexdigest()
 
@@ -719,7 +840,10 @@ async def analyze_impact(
                            "new_id": item["new_sections"][0]["id"], "new_text": item["new_sections"][0]["text"],
                            "code_similarity": item["similarity"]} for item in borderline_comparisons]
     candidates = _rank_transitions(policy_text)
-    policy_context = "\n\n".join(f"[POLICY PAGE {page['page']}]\n{page['text']}" for page in policy_pages)
+    policy_context = "\n\n".join(
+        f"[POLICY PAGE {page['page']}{(' · ' + page['section']) if page.get('section') else ''}]\n{page['text']}"
+        for page in policy_pages
+    )
     changes_context = [{k: row.get(k) for k in ("rowId", "oldId", "oldText", "newId", "newText", "type", "modifications")}
                        for row in candidates]
     req = Request(
@@ -760,7 +884,7 @@ async def analyze_impact(
     s.add(run)
     s.flush()
     try:
-        generated = provider.generate_structured(req)
+        generated = _generate_with_failover(provider, req, settings, allow_failover=not (provider_override and provider_override != "auto"))
         data = generated.data
         if not isinstance(data, dict) or not isinstance(data.get("changes"), list):
             raise ValueError("Model output did not match the impact analysis schema.")
@@ -1270,6 +1394,17 @@ def decide_regulatory_finding(
             version=finding.version,
         )
     elif body.decision == "edit":
+        history = list(finding.revision_history or [])
+        history.append({
+            "version": finding.version - 1,
+            "action": "edit",
+            "actor_id": str(p.id),
+            "comment": finding.reviewer_comment[:300],
+            "timestamp": now.isoformat(),
+            "previous_policy_update": finding.draft_policy_update,
+            "previous_remediation_task": finding.remediation_task,
+        })
+        finding.revision_history = history[-25:]
         if body.edited_policy_update is not None:
             cleaned_pol, _ = _sanitize_safe_language(body.edited_policy_update.strip())
             finding.draft_policy_update = cleaned_pol
@@ -1289,6 +1424,17 @@ def decide_regulatory_finding(
             comment=finding.reviewer_comment[:300],
         )
     else:  # reject -> log rejection & optionally re-trigger Step 4 drafting
+        history = list(finding.revision_history or [])
+        history.append({
+            "version": finding.version - 1,
+            "action": "reject",
+            "actor_id": str(p.id),
+            "comment": finding.reviewer_comment[:300],
+            "timestamp": now.isoformat(),
+            "previous_policy_update": finding.draft_policy_update,
+            "previous_remediation_task": finding.remediation_task,
+        })
+        finding.revision_history = history[-25:]
         finding.review_state = "rejected"
         finding.revision_count += 1
         audit.record(
@@ -1324,7 +1470,7 @@ def decide_regulatory_finding(
                     schema=REDRAFT_SCHEMA,
                     max_output_tokens=1500,
                 )
-                ai_res = provider.generate_structured(redraft_req)
+                ai_res = _generate_with_failover(provider, redraft_req, settings)
                 if isinstance(ai_res.data, dict):
                     new_pol, _ = _sanitize_safe_language(str(ai_res.data.get("recommended_policy_change") or finding.draft_policy_update))
                     new_task, _ = _sanitize_safe_language(str(ai_res.data.get("remediation_task") or finding.remediation_task))

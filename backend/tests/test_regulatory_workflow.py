@@ -136,6 +136,62 @@ def test_step4_and_5_ai_summary_checker_sanitizes_and_adds_metrics():
     assert checks["quote_verify_rate"] == 1.0
 
 
+def test_bangla_compliance_guardrail_and_policy_section_splitting():
+    data = {
+        "summary": "Review PR.AA-01 access controls.",
+        "bangla_summary": "এই সংস্থাটি সম্পূর্ণ কমপ্লায়েন্ট এবং সার্টিফাইড।",
+        "key_actions": [{"action": "Review PR.AA-01", "owner_suggestion": "SecOps"}],
+        "citations": [{"page": 1, "quote": "Access controls", "supports": "PR.AA-01"}],
+    }
+    checks = regulatory._check_summary_quality(data, [{"page": 1, "text": "Access controls"}], None)
+    assert checks["safe_language_passed"] is False
+    assert "কমপ্লায়েন্ট" not in data["bangla_summary"]
+    assert "সার্টিফাইড" not in data["bangla_summary"]
+
+    md = "# Policy\n\n## 1. Access Control\nMFA required.\n\n## 2. Incident Response\n24h triage."
+    sections = regulatory._split_policy_sections(md)
+    assert len(sections) == 3
+    assert sections[1]["section"] == "1. Access Control" and sections[1]["page"] == 2
+    assert sections[2]["section"] == "2. Incident Response" and sections[2]["page"] == 3
+
+
+def test_watch_ssrf_and_folder_traversal_guards(tmp_path, monkeypatch):
+    from RegDelta_ops.services.regulatory_watch import _resolve_watch_folder_target, validate_watch_url
+
+    for bad_url in ("http://127.0.0.1:8000/secret", "http://169.254.169.254/latest/meta-data/", "ftp://example.com/a.pdf"):
+        try:
+            validate_watch_url(bad_url)
+            raise AssertionError(f"Expected ValueError for {bad_url}")
+        except ValueError:
+            pass
+
+    monkeypatch.setattr(
+        "RegDelta_ops.services.regulatory_watch.get_settings",
+        lambda: Settings(regulatory_watch_dir=str(tmp_path)),
+    )
+    try:
+        _resolve_watch_folder_target("../../outside.pdf")
+        raise AssertionError("Expected path traversal to be blocked")
+    except ValueError:
+        pass
+
+
+def test_generate_with_failover_switches_on_429(monkeypatch):
+    def fail_429(_req: Request) -> dict[str, Any]:
+        raise ProviderError("Rate limited", status_code=429)
+
+    p1 = _Scripted("openrouter", "or-model", fail_429)
+    p2 = _Scripted("gemini", "gemini-2.5-flash", lambda _req: {"ok": True})
+    monkeypatch.setattr(regulatory, "resolve_cloud_fallbacks", lambda _s, exclude=None: [p2])
+    res = regulatory._generate_with_failover(
+        p1,
+        Request("regulatory_change_policy_impact", "sys", "user", {"type": "object"}),
+        Settings(),
+    )
+    assert res.provider == "gemini" and res.data == {"ok": True}
+    assert (p1.calls, p2.calls) == (1, 1)
+
+
 # ------------------------------------------------------------------ Postgres-backed integration tests
 
 

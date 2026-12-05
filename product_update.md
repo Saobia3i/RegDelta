@@ -564,3 +564,79 @@ Steps 1–6 of the RegDelta workflow are wired end-to-end across backend APIs, d
 
 #### Remaining Issues / Next Steps
 - Run `alembic upgrade head` (applying migration `0004`) and the full PostgreSQL-backed `pytest tests -q` suite in an environment with PostgreSQL running (or GitHub Actions CI).
+
+
+### Security Hardening, Persistent Client Profiles, Revision History, Regulatory Evals & Workbench Analytics
+
+- **Date:** 2026-12-06
+- **Status:** Implemented and verified locally (unit tests, AI & regulatory safety evals, Ruff lint, zero-prohibited-wording UI scan, and frontend production build passed).
+
+#### Context
+Following the Steps 1–6 workflow upgrade, addressed remaining security, durability, evaluation, and UX gaps across the backend and frontend.
+
+#### Changes Made
+1. **Security & Ingestion Hardening (`services/regulatory_watch.py`, `api/routers/regulatory.py`):**
+   - Added `validate_watch_url()` to block non-HTTP(S) schemes and hosts resolving to loopback, private, link-local, multicast, reserved, or unspecified IP ranges (SSRF protection) on both watch registration and execution.
+   - Added `_resolve_watch_folder_target()` enforcing `relative_to(base_dir)` to prevent path traversal outside `RegDelta_REGULATORY_WATCH_DIR`.
+   - Wired `get_scanner().scan(data)` into `_extract()` so uploaded regulatory documents are scanned before parsing (rejecting EICAR/infected files with HTTP 422).
+2. **Scheduled Autonomous Watch (`jobs/worker.py`):**
+   - Added periodic 6-hour `regulatory_watch` job enqueueing in `worker.py` for all active `RegulatoryWatchSource` rows using hourly idempotency keys.
+3. **Persistent Tenant Profiles, Revision History, Section Provenance & Full Failover (`models.py`, `0004_regulatory_workflow.py`, `api/routers/regulatory.py`):**
+   - Added RLS-protected `tenant_regulatory_profiles` table (`TenantRegulatoryProfile`) and `GET/PUT /v1/regulatory/profile` endpoints.
+   - Added `revision_history` (JSONB) on `RegulatoryFinding` recording before/after history on `edit` and `reject` actions.
+   - Added heading-aware `_split_policy_sections()` for Markdown/text policies so quotes carry section-level provenance.
+   - Added `_generate_with_failover()` so `/v1/regulatory/analyze-impact` and Step 6 `reject -> redraft` automatically fail over through configured cloud providers on HTTP 429/503/504.
+4. **Bangla Safe-Language Guardrail & Regulatory Safety Evals (`api/routers/regulatory.py`, `evals/run_evals.py`):**
+   - Extended `_BANNED_COMPLIANCE` to detect and sanitize Bangla compliance/certification phrases (`সম্পূর্ণ কমপ্লায়েন্ট`, `আইনত কমপ্লায়েন্ট`, `কমপ্লায়েন্ট`, `সার্টিফাইড`, `অডিট পাস`).
+   - Added `_run_regulatory_guardrail_checks()` to `evals/run_evals.py` (`regulatory_guardrails` safety threshold = `1.0`).
+5. **Frontend Workbench Analytics, Filters, Watch UI & Safe-Wording Cleanup (`RegulatoryDocumentAnalyzer.tsx`, `RegulatoryAnalyticsCharts.tsx`, `Assurance.tsx`, `regulatory-changes.css`, `api.ts`):**
+   - Lazy-loaded Apache ECharts components (`RegulatoryAnalyticsCharts` and `RegulatoryImpactCharts`) via `React.lazy` + `Suspense`.
+   - Added Findings filter/search bar (`review_state`, `impact_status`, `SAMPLE only`, text search), collapsible revision history, "Save profile defaults" (`PUT /v1/regulatory/profile`), and inline "+ Add watch source" registration form.
+   - Updated `Assurance.tsx` CSV column hint (`Not Compliant` → `Not Met`) and `RegulatoryAnalyticsCharts.tsx` provider-agnostic copy; added accessible focus rings (`0 0 0 3px rgba(227,20,28,0.45)`) in `regulatory-changes.css`.
+
+#### Reasoning
+Hardening SSRF/path-traversal and upload scanning closes security boundaries for user-supplied regulatory sources. Persisting tenant profiles and finding revision history reduces repetitive consultant input and preserves full auditability. Lazy-loading ECharts keeps initial bundle size small while delivering interactive run analytics.
+
+#### Files Affected
+- `backend/tensor_ops/services/regulatory_watch.py`, `backend/tensor_ops/jobs/worker.py`, `backend/tensor_ops/models.py`, `backend/migrations/versions/0004_regulatory_workflow.py`, `backend/tensor_ops/api/routers/regulatory.py`, `backend/evals/run_evals.py`, `backend/tests/test_regulatory_workflow.py`
+- `frontend/src/api.ts`, `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx`, `frontend/src/pages/RegulatoryAnalyticsCharts.tsx`, `frontend/src/pages/Assurance.tsx`, `frontend/src/pages/regulatory-changes.css`
+
+#### Technical Details
+- `tenant_regulatory_profiles` is included in `TENANT_TABLES` and protected by PostgreSQL RLS in migration `0004`.
+- `RegulatoryAnalyticsCharts` and `RegulatoryImpactCharts` are code-split via `React.lazy`.
+
+#### Impact
+Strengthens security, resilience, auditability, and UX across Steps 1–6 without breaking any existing APIs, tests, or guardrails.
+
+#### Verification
+- `pytest --noconftest` unit tests: **14 passed** (including SSRF, path traversal, Bangla guardrail, policy section splitting, and `_generate_with_failover`).
+- `python -m evals.run_evals`: **Passed** (`regulatory_guardrails=1.0`, `output_validity=1.0`, `citation_validity=1.0`, `adversarial_rejection=1.0`).
+- `ruff check` on all 11 modified Python files: **Passed with 0 errors**.
+- `npm run build` in `frontend/`: **Passed** (`tsc --noEmit` + Vite production build with lazy ECharts chunks).
+- Frontend-wide search for `compliant`/`certified`: **0 matches**.
+
+#### Remaining Issues / Next Steps
+- Run `alembic upgrade head` (migration `0004`) and the full PostgreSQL-backed `pytest tests -q` suite when PostgreSQL is running (or in CI).
+
+
+### Added `change.log` and Frontend Screenshots to `README.md`
+
+- **Date:** 2026-12-06
+- **Status:** Complete
+
+#### Context
+User requested a root `change.log` citing all changes made and frontend screenshots embedded in `README.md`.
+
+#### Changes Made
+- Created `change.log` summarizing all backend, frontend, migration, evaluation, test, and security changes across Steps 1–6 and multi-provider AI routing.
+- Captured real frontend screenshots via headless Edge against the local Vite dev server into `docs/screenshots/01-login.png` and `docs/screenshots/02-regulatory-workbench.png` and visually inspected both images.
+- Added a `## Frontend Screenshots` section and a link to `change.log` in `README.md`.
+
+#### Files Affected
+- `change.log` (created)
+- `docs/screenshots/01-login.png` (created)
+- `docs/screenshots/02-regulatory-workbench.png` (created)
+- `README.md` (updated)
+
+#### Verification
+- Visually inspected both captured PNG screenshots (`01-login.png` and `02-regulatory-workbench.png`) to confirm clean layout and rendering.

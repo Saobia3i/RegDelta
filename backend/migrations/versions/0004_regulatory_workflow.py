@@ -11,7 +11,7 @@ revision = "0004"
 down_revision = "0003"
 branch_labels = None
 depends_on = None
-NEW = ["regulatory_watch_sources", "regulatory_findings"]
+NEW = ["tenant_regulatory_profiles", "regulatory_watch_sources", "regulatory_findings"]
 SCOPE = "(string_to_array(nullif(current_setting('app.tenant_ids', true), ''), ','))::uuid[]"
 U = postgresql.UUID(as_uuid=True)
 
@@ -24,6 +24,16 @@ def _ts():
 
 
 def upgrade() -> None:
+    op.create_table(
+        "tenant_regulatory_profiles",
+        sa.Column("id", U, primary_key=True),
+        sa.Column("tenant_id", U, sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, unique=True, index=True),
+        sa.Column("industry", sa.String(80), server_default="Financial Services / Banking", nullable=False),
+        sa.Column("policy_tone", sa.String(60), server_default="formal_regulatory", nullable=False),
+        sa.Column("jurisdiction", sa.String(120), server_default="NIST CSF 2.0", nullable=False),
+        sa.Column("preferred_language", sa.String(40), server_default="bilingual_en_bn", nullable=False),
+        *_ts(),
+    )
     op.create_table(
         "regulatory_watch_sources",
         sa.Column("id", U, primary_key=True),
@@ -68,6 +78,7 @@ def upgrade() -> None:
         sa.Column("reviewer_comment", sa.Text(), server_default="", nullable=False),
         sa.Column("reviewed_at", sa.DateTime(timezone=True)),
         sa.Column("revision_count", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("revision_history", postgresql.JSONB(), server_default="[]", nullable=False),
         sa.Column("version", sa.Integer(), server_default="1", nullable=False),
         *_ts(),
     )

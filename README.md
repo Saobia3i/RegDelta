@@ -1,4 +1,4 @@
-﻿# RegDelta
+# RegDelta
 
 The internal delivery platform behind RegDeltaInfoSec's done-for-you compliance service: SOC 2, ISO 27001,
 ISO 42001 and PCI DSS readiness. **AI drafts; a named RegDelta expert signs; an independent auditor issues the report.**
@@ -6,7 +6,15 @@ ISO 42001 and PCI DSS readiness. **AI drafts; a named RegDelta expert signs; an 
 It does not sell seats. RegDelta engineers and experts use it to deliver the Audit-Ready Year faster: 100 hours per
 client today, with 65 as the year-2 target. Clients, white-label partners and auditors get scoped, read-mostly views.
 
-> Read [`docs/REVIEW.md`](docs/REVIEW.md) first. It explains what was changed from the AI-suggested engineering pack, and why.
+> Read [`docs/REVIEW.md`](docs/REVIEW.md) first. It explains what was changed from the AI-suggested engineering pack, and why. See [`change.log`](change.log) for the latest detailed change log.
+
+## Frontend Screenshots
+
+### Regulatory Change Intelligence Workbench
+![RegDelta Regulatory Change Intelligence Workbench](docs/screenshots/02-regulatory-workbench.png)
+
+### Authenticated Sign-In
+![RegDelta Sign-In](docs/screenshots/01-login.png)
 
 ## What's in it
 

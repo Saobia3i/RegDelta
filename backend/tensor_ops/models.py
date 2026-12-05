@@ -565,6 +565,18 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
 
 
+class TenantRegulatoryProfile(Timestamps, Base):
+    """Persistent client profile defaults per tenant workspace for Step 4 profile-aware drafting."""
+    __tablename__ = "tenant_regulatory_profiles"
+    __table_args__ = (UniqueConstraint("tenant_id"),)
+    id: Mapped[uuid.UUID] = pk()
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    industry: Mapped[str] = mapped_column(String(80), default="Financial Services / Banking")
+    policy_tone: Mapped[str] = mapped_column(String(60), default="formal_regulatory")
+    jurisdiction: Mapped[str] = mapped_column(String(120), default="NIST CSF 2.0")
+    preferred_language: Mapped[str] = mapped_column(String(40), default="bilingual_en_bn")
+
+
 class RegulatoryWatchSource(Timestamps, Base):
     """Step 1: Watched regulatory source (folder, URL, or bundled pack) for SHA-256 version detection."""
     __tablename__ = "regulatory_watch_sources"
@@ -611,6 +623,7 @@ class RegulatoryFinding(Timestamps, Base):
     reviewer_comment: Mapped[str] = mapped_column(Text, default="")
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revision_count: Mapped[int] = mapped_column(Integer, default=0)
+    revision_history: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     version: Mapped[int] = mapped_column(Integer, default=1)
 
 
@@ -619,6 +632,6 @@ TENANT_TABLES = [
     "evidence_chunks", "evidence_control_links", "ai_runs", "ai_artifacts", "review_decisions",
     "remediation_tasks", "signoffs", "questionnaires", "questionnaire_items", "snapshots", "policies", "reports",
     "download_tokens", "connectors", "secret_records", "time_entries", "deletion_requests",
-    "control_tests", "audit_exceptions", "milestones", "regulatory_watch_sources", "regulatory_findings",
+    "control_tests", "audit_exceptions", "milestones", "tenant_regulatory_profiles", "regulatory_watch_sources", "regulatory_findings",
 ]
 APPEND_ONLY_TABLES = ["audit_events", "signoffs", "review_decisions"]

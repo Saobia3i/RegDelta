@@ -85,9 +85,9 @@ export default function RegulatoryAnalyticsCharts({ citations, actions, inputTok
   }), [base, inputTokens, outputTokens, palette]);
 
   return <section className="rd-analytics" aria-label="Document analysis dashboard">
-    <div className="rd-dashboard-heading"><div><span className="rd-kicker">RUN ANALYTICS</span><h2>Analysis dashboard</h2></div><span>Charts use this Gemini run’s returned data</span></div>
+    <div className="rd-dashboard-heading"><div><span className="rd-kicker">RUN ANALYTICS</span><h2>Analysis dashboard</h2></div><span>Charts use this AI run’s returned data</span></div>
     <div className="rd-chart-grid">
-      <article className="rd-chart-card"><div><b>Citations by PDF page</b><small>Verified quotations returned by Gemini</small></div><Chart option={citationOption} label="Verified source citations grouped by PDF page" /></article>
+      <article className="rd-chart-card"><div><b>Citations by PDF page</b><small>Verified quotations returned by the active provider</small></div><Chart option={citationOption} label="Verified source citations grouped by PDF page" /></article>
       <article className="rd-chart-card"><div><b>Draft actions by suggested owner</b><small>Owner suggestions generated for this run</small></div><Chart option={ownerOption} label="AI draft actions grouped by suggested owner" /></article>
       <article className="rd-chart-card"><div><b>Model usage</b><small>Token counts reported for this run</small></div><Chart option={tokenOption} label="Model input and output token counts" /></article>
     </div>

@@ -1,7 +1,10 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type ChangeEvent } from "react";
 import { api, hasToken } from "../api";
 import { go, useMe } from "../ui";
 import "./regulatory-changes.css";
+
+const RegulatoryAnalyticsCharts = lazy(() => import("./RegulatoryAnalyticsCharts"));
+const RegulatoryImpactCharts = lazy(() => import("./RegulatoryImpactCharts"));
 
 type Section = { id: string; text: string };
 type Diff = { op: string; old_text: string; new_text: string };
@@ -139,6 +142,7 @@ type FindingRecord = {
   reviewer_comment: string;
   reviewed_at: string | null;
   revision_count: number;
+  revision_history?: { version: number; action: string; comment: string; timestamp: string }[];
   version: number;
 };
 
@@ -159,6 +163,10 @@ export default function RegulatoryDocumentAnalyzer() {
   const [watchSources, setWatchSources] = useState<WatchSource[]>([]);
   const [watchBusy, setWatchBusy] = useState(false);
   const [watchBanner, setWatchBanner] = useState<string | null>(null);
+  const [showAddWatch, setShowAddWatch] = useState(false);
+  const [newWatchName, setNewWatchName] = useState("");
+  const [newWatchType, setNewWatchType] = useState<"url" | "folder">("url");
+  const [newWatchUri, setNewWatchUri] = useState("");
 
   // Provider & client profile state
   const [providerCatalog, setProviderCatalog] = useState<ProvidersPayload | null>(null);
@@ -168,6 +176,7 @@ export default function RegulatoryDocumentAnalyzer() {
   const [policyTone, setPolicyTone] = useState("formal_regulatory");
   const [jurisdiction, setJurisdiction] = useState("NIST CSF 2.0");
   const [preferredLanguage, setPreferredLanguage] = useState("bilingual_en_bn");
+  const [profileSavedMsg, setProfileSavedMsg] = useState<string | null>(null);
 
   // Step 2 & 4-5 Upload + AI Summary #2 state
   const [file, setFile] = useState<File | null>(null);
@@ -194,6 +203,10 @@ export default function RegulatoryDocumentAnalyzer() {
   const [rejectComment, setRejectComment] = useState("");
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [filterReview, setFilterReview] = useState<string>("all");
+  const [filterImpact, setFilterImpact] = useState<string>("all");
+  const [filterSampleOnly, setFilterSampleOnly] = useState<boolean>(false);
+  const [filterQuery, setFilterQuery] = useState<string>("");
 
   useEffect(() => {
     if (!tenantId && tenants.length) setTenantId(tenants[0].tenant_id);
@@ -203,12 +216,59 @@ export default function RegulatoryDocumentAnalyzer() {
     if (needsLogin || !tenantId) return;
     api.get<ProvidersPayload>("/v1/regulatory/ai-providers").then(setProviderCatalog).catch(() => {});
     api.get<WatchSource[]>(`/v1/regulatory/watch-sources?tenant_id=${tenantId}`).then(setWatchSources).catch(() => {});
+    api.get<{ industry: string; policy_tone: string; jurisdiction: string; preferred_language: string }>(`/v1/regulatory/profile?tenant_id=${tenantId}`).then((prof) => {
+      if (prof.industry) setClientIndustry(prof.industry);
+      if (prof.policy_tone) setPolicyTone(prof.policy_tone);
+      if (prof.jurisdiction) setJurisdiction(prof.jurisdiction);
+      if (prof.preferred_language) setPreferredLanguage(prof.preferred_language);
+    }).catch(() => {});
     api.get<PolicyOption[]>(`/v1/regulatory/policies?tenant_id=${tenantId}`).then((rows) => {
       setPolicies(rows);
       if (rows.length && !selectedPolicyId) setSelectedPolicyId(rows[0].id);
     }).catch(() => {});
     api.get<FindingRecord[]>(`/v1/regulatory/findings?tenant_id=${tenantId}`).then(setFindings).catch(() => {});
   }, [needsLogin, tenantId]);
+
+  async function saveProfileDefaults() {
+    if (!tenantId) return;
+    setProfileSavedMsg(null);
+    try {
+      await api.putJson("/v1/regulatory/profile", {
+        tenant_id: tenantId,
+        industry: clientIndustry,
+        policy_tone: policyTone,
+        jurisdiction,
+        preferred_language: preferredLanguage,
+      });
+      setProfileSavedMsg("Profile defaults saved for workspace.");
+    } catch (e) {
+      setProfileSavedMsg(e instanceof Error ? e.message : "Could not save profile.");
+    }
+  }
+
+  async function addWatchSource() {
+    if (!tenantId || !newWatchName.trim() || !newWatchUri.trim()) return;
+    setWatchBusy(true);
+    setWatchBanner(null);
+    try {
+      await api.post("/v1/regulatory/watch-sources", {
+        tenant_id: tenantId,
+        name: newWatchName.trim(),
+        source_type: newWatchType,
+        source_uri: newWatchUri.trim(),
+      });
+      const updated = await api.get<WatchSource[]>(`/v1/regulatory/watch-sources?tenant_id=${tenantId}`);
+      setWatchSources(updated);
+      setNewWatchName("");
+      setNewWatchUri("");
+      setShowAddWatch(false);
+      setWatchBanner("Custom watched source registered.");
+    } catch (e) {
+      setWatchBanner(e instanceof Error ? e.message : "Could not register watch source.");
+    } finally {
+      setWatchBusy(false);
+    }
+  }
 
   async function checkWatchedSourceNow() {
     if (!tenantId) return;
@@ -404,6 +464,18 @@ export default function RegulatoryDocumentAnalyzer() {
   const shownChanges = comparison?.changes.slice(0, showAllDiff ? comparison.changes.length : 8) || [];
   const verifiedCitations = analysis?.result.citations.length || 0;
   const approvedCount = findings.filter((f) => f.review_state === "approved" || f.review_state === "edited").length;
+  const filteredFindings = findings.filter((f) => {
+    if (filterReview === "approved" && f.review_state !== "approved" && f.review_state !== "edited") return false;
+    if (filterReview !== "all" && filterReview !== "approved" && f.review_state !== filterReview) return false;
+    if (filterImpact !== "all" && f.impact_status !== filterImpact) return false;
+    if (filterSampleOnly && !f.is_sample) return false;
+    if (filterQuery.trim()) {
+      const q = filterQuery.trim().toLowerCase();
+      const hay = `${f.old_id || ""} ${f.new_id || ""} ${f.row_id} ${f.rationale} ${f.remediation_task} ${f.policy_label}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
   const primaryWatch = watchSources[0];
 
   const pipeline = [
@@ -447,9 +519,29 @@ export default function RegulatoryDocumentAnalyzer() {
             </div>
             {watchBanner && <small>{watchBanner}</small>}
           </div>
-          <button className="btn sm" type="button" disabled={watchBusy} onClick={checkWatchedSourceNow}>
-            {watchBusy ? "Checking SHA-256…" : "Check watched source now"}
-          </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button className="btn sm" type="button" onClick={() => setShowAddWatch((v) => !v)}>
+              {showAddWatch ? "Close" : "+ Add watch source"}
+            </button>
+            <button className="btn sm" type="button" disabled={watchBusy} onClick={checkWatchedSourceNow}>
+              {watchBusy ? "Checking SHA-256…" : "Check watched source now"}
+            </button>
+          </div>
+          {showAddWatch && (
+            <div className="rd-edit-box" style={{ width: "100%" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 140px 2fr auto", gap: 8 }}>
+                <input value={newWatchName} onChange={(e) => setNewWatchName(e.target.value)} placeholder="Source name (e.g. Bangladesh Bank Circular)" />
+                <select value={newWatchType} onChange={(e) => setNewWatchType(e.target.value as "url" | "folder")}>
+                  <option value="url">Public URL</option>
+                  <option value="folder">Watched Folder</option>
+                </select>
+                <input value={newWatchUri} onChange={(e) => setNewWatchUri(e.target.value)} placeholder={newWatchType === "url" ? "https://example.org/regulation.pdf" : "relative/path/inside/watch-dir"} />
+                <button className="btn primary sm" type="button" disabled={watchBusy || !newWatchName.trim() || !newWatchUri.trim()} onClick={addWatchSource}>
+                  Register
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -542,10 +634,16 @@ export default function RegulatoryDocumentAnalyzer() {
             )}
           </label>
           <label style={{ gridColumn: "span 2", alignSelf: "end" }}>
-            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <input type="checkbox" checked={resolveUnclear} onChange={(e) => setResolveUnclear(e.target.checked)} style={{ width: 16, height: 16 }} />
-              Resolve borderline <code>unclear</code> diff pairs with AI model (Step 2)
+            <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <input type="checkbox" checked={resolveUnclear} onChange={(e) => setResolveUnclear(e.target.checked)} style={{ width: 16, height: 16 }} />
+                Resolve borderline <code>unclear</code> diff pairs with AI model (Step 2)
+              </span>
+              <button className="btn sm" type="button" disabled={!tenantId} onClick={saveProfileDefaults}>
+                Save profile defaults
+              </button>
             </span>
+            {profileSavedMsg && <small>{profileSavedMsg}</small>}
           </label>
         </div>
 
@@ -691,6 +789,15 @@ export default function RegulatoryDocumentAnalyzer() {
               </article>
             ))}
           </div>
+          <Suspense fallback={<div className="rd-chart-loading">Loading analytics charts…</div>}>
+            <RegulatoryAnalyticsCharts
+              citations={analysis.result.citations}
+              actions={analysis.result.key_actions}
+              inputTokens={analysis.run.input_tokens}
+              outputTokens={analysis.run.output_tokens}
+            />
+          </Suspense>
+
           <div className="rd-model-run">
             <span>{analysis.run.provider === "ollama" ? "Local run" : "Live run"} · {analysis.run.provider} / {analysis.run.model}</span>
             <span>{analysis.run.input_tokens} input · {analysis.run.output_tokens} output tokens</span>
@@ -764,8 +871,38 @@ export default function RegulatoryDocumentAnalyzer() {
           )}
 
           {findings.length > 0 && (
-            <div className="rd-change-list">
-              {findings.map((finding) => {
+            <>
+              <Suspense fallback={<div className="rd-chart-loading">Loading impact charts…</div>}>
+                <RegulatoryImpactCharts changes={findings} />
+              </Suspense>
+              <div className="rd-filter-bar" aria-label="Filter regulatory findings">
+                <select aria-label="Filter by review state" value={filterReview} onChange={(e) => setFilterReview(e.target.value)}>
+                  <option value="all">All states ({findings.length})</option>
+                  <option value="draft">Draft</option>
+                  <option value="approved">Approved / Edited ({approvedCount})</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+                <select aria-label="Filter by impact status" value={filterImpact} onChange={(e) => setFilterImpact(e.target.value)}>
+                  <option value="all">All impact statuses</option>
+                  <option value="conflict">Conflict</option>
+                  <option value="evidence_missing">Evidence missing</option>
+                  <option value="needs_human_review">Needs human review</option>
+                  <option value="evidence_found">Evidence found</option>
+                </select>
+                <input
+                  aria-label="Search findings"
+                  value={filterQuery}
+                  onChange={(e) => setFilterQuery(e.target.value)}
+                  placeholder="Search section ID or text…"
+                />
+                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                  <input type="checkbox" checked={filterSampleOnly} onChange={(e) => setFilterSampleOnly(e.target.checked)} />
+                  SAMPLE only
+                </label>
+                <small style={{ marginLeft: "auto" }}>Showing {filteredFindings.length} of {findings.length}</small>
+              </div>
+              <div className="rd-change-list">
+                {filteredFindings.map((finding) => {
                 const isApproved = finding.review_state === "approved" || finding.review_state === "edited";
                 const isEditing = editingId === finding.id;
                 const isRejecting = rejectingId === finding.id;
@@ -875,10 +1012,21 @@ export default function RegulatoryDocumentAnalyzer() {
                         Reject
                       </button>
                     </div>
+                    {finding.revision_history && finding.revision_history.length > 0 && (
+                      <details className="rd-revision-list">
+                        <summary>Revision history ({finding.revision_history.length})</summary>
+                        {finding.revision_history.map((rev, idx) => (
+                          <div key={idx} style={{ marginTop: 4 }}>
+                            <b>v{rev.version} · {rev.action}</b> ({rev.timestamp.slice(0, 19).replace("T", " ")}) — {rev.comment || "Updated"}
+                          </div>
+                        ))}
+                      </details>
+                    )}
                   </article>
                 );
               })}
-            </div>
+              </div>
+            </>
           )}
         </section>
       )}
