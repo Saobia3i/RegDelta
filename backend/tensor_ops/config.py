@@ -108,6 +108,8 @@ class Settings:
         return self.env in ("local", "test")
 
     def validate(self) -> None:
+        if self.ai_timeout_s <= 0:
+            raise ConfigError("RegDelta_AI_TIMEOUT_S must be greater than zero")
         if self.ai_provider not in ("mock", "anthropic", "openrouter", "gemini"):
             raise ConfigError("RegDelta_AI_PROVIDER must be mock, anthropic, openrouter, or gemini")
         if self.ai_provider == "anthropic" and not self.anthropic_api_key:
@@ -193,6 +195,7 @@ def get_settings() -> Settings:
         ai_model=_env_first("RegDelta_AI_MODEL", "TENSOR_AI_MODEL", default=Settings.ai_model),  # type: ignore[arg-type]
         document_fallback_provider=_env("RegDelta_DOCUMENT_FALLBACK_PROVIDER"),
         document_fallback_model=_env("RegDelta_DOCUMENT_FALLBACK_MODEL"),
+        ai_timeout_s=_int("RegDelta_AI_TIMEOUT_S", Settings.ai_timeout_s),
         ai_job_budget_usd=_float("RegDelta_AI_JOB_BUDGET_USD", 0.50),
         ai_tenant_daily_budget_usd=_float("RegDelta_AI_TENANT_DAILY_BUDGET_USD", 20.0),
         ai_price_in_per_mtok=_float("RegDelta_AI_PRICE_IN_PER_MTOK", 3.0),

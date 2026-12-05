@@ -445,3 +445,43 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Bound Gemini provider requests and recognize timeouts
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally with scripted provider responses.
+
+#### Context
+
+The backend had a timeout setting, but the Gemini adapter did not pass it to the SDK and environment configuration could not override it. Nested retries could also prolong failed requests and the adapter classified failures using fragments of exception text.
+
+#### Changes Made
+
+Read and validate `RegDelta_AI_TIMEOUT_S`. Configure the Gemini SDK with that per-request timeout and one SDK attempt, and keep transient-response retries bounded at the adapter layer. Report transport or HTTP timeouts as HTTP 504 so the existing document-summary backup can run.
+
+#### Reasoning
+
+A provider request that stalls should reach the existing fallback rather than consume multiple hidden retries. Structured service status codes distinguish quota, availability, credential, and request errors.
+
+#### Files Affected
+
+- `backend/tensor_ops/config.py` reads the optional timeout and rejects nonpositive values.
+- `backend/tensor_ops/ai/provider.py` passes the timeout to Gemini and classifies failures.
+- `backend/tests/test_gemini_timeout.py` verifies timeout propagation, retry counts, and fallback-compatible status codes.
+- `.env.example` documents the optional setting.
+
+#### Technical Details
+
+The configured timeout is in seconds and Gemini's SDK receives milliseconds. It is a per-request setting. An analysis can include additional provider calls, including a fallback or citation repair.
+
+#### Impact
+
+Gemini transport timeouts become eligible for the existing document backup. Existing adapters can also read the optional timeout through the shared settings.
+
+#### Verification
+
+Reproduced the ignored timeout setting before the fix. Twelve focused Gemini and fallback tests and backend lint passed.
+
+#### Remaining Issues / Next Steps
+
+Measure latency on the deployed service before choosing a tighter timeout than the default.
+
