@@ -58,14 +58,17 @@ const rows = readSheet(sources.transition, "Change Analysis CSF 1.1-2.0").map((r
 }).filter((r) => r.oldId || r.newId);
 
 const changes = rows.filter((r) => r.predictedPositive);
-const olirRows = readSheet(sources.olir, "Relationships").map((r) => ({
-  csf20Id: clean(r["Focal Document\r\nElement"] || r["Focal Document Element"]),
-  csf20Text: clean(r["Focal Document Element Description"]),
-  csf11Id: clean(r["Reference Document\r\nElement"] || r["Reference Document Element"]),
-  csf11Text: clean(r["Reference Document\r\nElement Description\r\n(Optional)"]),
-  comment: clean(r["Comments\r\n(Optional)"]),
-  strength: clean(r["Strength of\r\nRelationship\r\n(Optional)" ]),
-})).filter((r) => r.csf11Id && r.csf20Id);
+const olirRows = readSheet(sources.olir, "Relationships").map((row) => {
+  const fields = Object.fromEntries(Object.entries(row).map(([header, value]) => [clean(header), value]));
+  return {
+    csf20Id: clean(fields["Focal Document Element"]),
+    csf20Text: clean(fields["Focal Document Element Description"]),
+    csf11Id: clean(fields["Reference Document Element"]),
+    csf11Text: clean(fields["Reference Document Element Description (Optional)"]),
+    comment: clean(fields["Comments (Optional)"]),
+    strength: clean(fields["Strength of Relationship (Optional)"]),
+  };
+}).filter((r) => r.csf11Id && r.csf20Id);
 
 const csf11Rows = readSheet(sources.csf11, "Sheet1");
 function getSubcategories(raw) {

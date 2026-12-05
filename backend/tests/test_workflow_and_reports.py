@@ -4,10 +4,9 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from RegDelta_ops.db import admin_session, new_session
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-
-from RegDelta_ops.db import admin_session, new_session
 
 from .conftest import ACCESS_REVIEW, MFA_POLICY
 

@@ -4,11 +4,10 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, text
-
 from RegDelta_ops.ai.tasks import review_evidence
 from RegDelta_ops.db import admin_session, new_session
 from RegDelta_ops.models import EvidenceItem, Membership
+from sqlalchemy import select, text
 
 from .conftest import MFA_POLICY, drain
 

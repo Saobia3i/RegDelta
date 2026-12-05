@@ -326,3 +326,122 @@ pm.cmd run build completed successfully (TypeScript check and Vite production bu
     - Mohammad Rahman, Senior Dev Lead at Telus Communications (NRB) (guided as Technical Lead)
 - **Verification:** Read back `README.md` to ensure exact phrasing and layout.
 
+### Configurable document-summary provider fallback
+
+- **Date** — 2026-12-05
+- **Status** — Implemented. A live deployment test is pending.
+
+#### Context
+
+OpenRouter rate limits and temporary availability errors could end AI Summary after the primary provider's retries. Add a second option for this workflow without changing how other AI workflows select providers.
+
+#### Changes Made
+
+Added one optional backup provider and model for `POST /v1/regulatory/analyze-upload`. The existing primary is still tried first. A rate limit, temporary outage, or classified timeout on initial generation can trigger the configured backup.
+
+#### Reasoning
+
+An explicit second provider lets operators choose a different quota and review which services may receive extracted document text. Reusing the existing adapters and citation verifier keeps the response contract and evidence checks consistent.
+
+#### Files Affected
+
+- `backend/tensor_ops/config.py` and `backend/tensor_ops/ai/provider.py` load and validate backup settings and make the existing provider adapters selectable per attempt.
+- `backend/tensor_ops/api/routers/regulatory.py` selects the backup and records the outcome of each provider attempt.
+- `.env.example` and `render.env.example` explain the opt-in settings.
+- `backend/tests/test_ai_and_review.py` covers primary success, fallback success, two provider failures, a billing error, and invalid backup citations.
+- The pre-existing budget test now patches the settings loaded by the AI task. Editing a detached settings instance stopped exercising the cap after settings began reloading on demand.
+
+#### Technical Details
+
+Set `RegDelta_DOCUMENT_FALLBACK_PROVIDER` and `RegDelta_DOCUMENT_FALLBACK_MODEL`, plus the backup provider's existing credential setting. The providers must differ. RegDelta checks the configured budgets again before sending the backup request and records an `AIRun` per provider attempted. Set shared price estimates to cover both providers when billed. The successful provider and model are returned in the existing response metadata. Citation repair, if needed, runs on the provider that returned the draft.
+
+#### Impact
+
+AI Summary can recover from a transient primary-provider failure when the backup is configured and succeeds. Billing, credentials, and invalid model output follow their existing error paths. Other workflows keep using the global primary. No database migration or frontend change is required.
+
+#### Verification
+
+All five fallback scenarios passed through the API harness with PostgreSQL and scripted providers. After correcting the existing budget test setup, all 100 backend tests passed. Live provider failover and deployment remain unverified.
+
+#### Remaining Issues / Next Steps
+
+Set the backup model and credentials on the deployed backend and run AI Summary against the public NIST CSF 2.0 PDF. Verify that the displayed provider is the one that completed the run.
+
+### Build and CI fixes for the AI Summary pull request
+
+- **Date** — 2026-12-05
+- **Status** — Local build and dependency audits passed. Hosted deployment is pending.
+
+#### Context
+
+The repo root had no `npm run build` script. The frontend build passed from its own directory, but GitHub Actions stopped at the npm dependency audit and Python lint checks before the container job could run.
+
+#### Changes Made
+
+Added a root build command that installs the locked frontend dependencies and invokes the frontend build. Updated SheetJS to its upstream 0.20.3 release and normalized whitespace in OLIR spreadsheet headers. Applied the Python lint fixes and updated the vulnerable `pypdf` and `dnspython` pins. Aligned the CI database username with PostgreSQL's lowercase role and used a lowercase image tag in the container job.
+
+#### Reasoning
+
+The root command matches the maintainer's requested invocation. Keeping TypeScript and Vite in the install works when the deployment sets `NODE_ENV=production`. The SheetJS upgrade normalizes workbook line endings differently, so header normalization preserves the existing NIST data.
+
+#### Files Affected
+
+- `package.json`, `frontend/package.json`, and `frontend/package-lock.json` define the root build and the patched SheetJS dependency.
+- `frontend/scripts/build-nist-regulatory-data.cjs` normalizes OLIR column headers before reading relationships.
+- `Dockerfile` uses the current Node 22 Alpine image to satisfy PDF.js, applies available Debian updates, and removes pip from the runtime image after installing the locked dependencies.
+- `.github/workflows/ci.yml` uses the actual app role, a lowercase Docker image name, and a commit-pinned Trivy v0.36.0 action. GitHub could no longer resolve the previous action reference.
+- `backend/requirements.lock` pins `pypdf` 6.21.4 and `dnspython` 2.9.2. The remaining backend edits resolve lint findings.
+
+#### Technical Details
+
+SheetJS is pinned to the upstream tarball with integrity recorded in the npm lockfile. The CI audits and existing database privilege boundaries are retained.
+
+#### Impact
+
+A clean checkout supports `npm run build` at the repository root and writes the frontend bundle to `frontend/dist`. The build continues to generate the same NIST data apart from the generation timestamp.
+
+#### Verification
+
+Ran a clean root production build under Node 22, confirmed the generated dataset matches the previous generator output apart from its timestamp, and passed both dependency audits. Python lint, SAST, migration upgrade–downgrade–upgrade, all 100 backend tests, and the held-out AI safety evaluation passed locally. GitHub also passed frontend, backend, secrets, and the Docker build. Trivy then reported fixable Debian packages and Python libraries bundled with pip, which the Dockerfile now addresses.
+
+#### Remaining Issues / Next Steps
+
+Review the updated GitHub checks and retry the hosted deployment. The Render build log was unavailable from this account.
+
+### Generate fresh PostgreSQL credentials for CI
+
+- **Date** — 2026-12-05
+- **Status** — CI configuration updated. GitGuardian confirmation is pending.
+
+#### Context
+
+GitGuardian reported a generic password in the GitHub Actions workflow after the build checks passed. The backend test job used a fixed password for its disposable PostgreSQL service.
+
+#### Changes Made
+
+The backend job creates two random, masked passwords, starts PostgreSQL on the runner's loopback interface, creates the restricted application role, and sends both connection URLs to later steps through `GITHUB_ENV`. A cleanup step removes the test container.
+
+#### Reasoning
+
+Per-run credentials keep reusable passwords out of the workflow and preserve password authentication and row-level security during integration tests.
+
+#### Files Affected
+
+- `.github/workflows/ci.yml` starts the test database and generates its credentials at run time.
+
+#### Technical Details
+
+The owner and application roles use separate hexadecimal passwords. The setup waits for PostgreSQL's TCP listener before creating the application role. The test database is local to the GitHub runner.
+
+#### Impact
+
+Only the GitHub integration test setup changes. Deployed database configuration is independent.
+
+#### Verification
+
+Validated workflow YAML and setup shell syntax locally. GitHub Actions will exercise database connectivity and migrations.
+
+#### Remaining Issues / Next Steps
+
+Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
+

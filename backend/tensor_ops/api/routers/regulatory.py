@@ -6,6 +6,7 @@ import json
 import re
 import unicodedata
 import uuid
+from dataclasses import replace
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -14,12 +15,12 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from ... import audit
-from ...ai.provider import ProviderError, Request, get_provider
+from ...ai.provider import Provider, ProviderError, Request, get_provider
 from ...ai.tasks import OverBudget, _check_budget, _spent_today
 from ...config import get_settings
 from ...models import AIRun
-from ...services.regulatory_compare import compare_frameworks
 from ...security.authz import Principal
+from ...services.regulatory_compare import compare_frameworks
 from ..deps import get_db, limit, principal
 
 router = APIRouter(tags=["regulatory analysis"])
@@ -126,6 +127,7 @@ async def _extract(file: UploadFile) -> tuple[list[dict[str, Any]], str, bytes]:
             raise HTTPException(415, "The selected file is not a valid PDF.")
         try:
             from io import BytesIO
+
             from pypdf import PdfReader
             reader = PdfReader(BytesIO(data), strict=True)
             if len(reader.pages) > MAX_PAGES:
@@ -287,7 +289,6 @@ async def analyze_impact(
                            "new_id": item["new_sections"][0]["id"], "new_text": item["new_sections"][0]["text"],
                            "code_similarity": item["similarity"]} for item in borderline_comparisons]
     candidates = _rank_transitions(policy_text)
-    candidate_ids = {row["rowId"] for row in candidates}
     policy_context = "\n\n".join(f"[POLICY PAGE {page['page']}]\n{page['text']}" for page in policy_pages)
     changes_context = [{k: row.get(k) for k in ("rowId", "oldId", "oldText", "newId", "newText", "type", "modifications")}
                        for row in candidates]
@@ -384,11 +385,13 @@ async def analyze_impact(
         run.cost_usd, run.status = generated.cost(settings), "succeeded"
     except ProviderError as exc:
         run.error = str(exc)[:500]
-        s.flush(); s.commit()
+        s.flush()
+        s.commit()
         raise HTTPException(exc.status_code, str(exc)) from exc
     except (ValueError, TypeError) as exc:
         run.status, run.error = "invalid_output", str(exc)[:500]
-        s.flush(); s.commit()
+        s.flush()
+        s.commit()
         raise HTTPException(502, "The model response could not be safely interpreted. No draft was created.") from exc
     audit.record(s, "regulatory.policy_impact_analyzed", tenant_id=tenant_id, actor_id=p.id, target_type="ai_run", target_id=run.id,
                  policy_sha256=policy_sha256, candidate_changes=len(candidates), mapped_changes=len(mapped), provider=run.provider, model=run.model)
@@ -439,13 +442,33 @@ async def analyze_upload(
         _check_budget(s, tenant_id, req)
     except OverBudget as exc:
         raise HTTPException(429, str(exc)) from exc
-    run = AIRun(tenant_id=tenant_id, task_type=req.task_type, provider=provider.name, model=provider.model,
-                prompt_version="regulatory-upload-v1", schema_version="regulatory-summary-v1",
-                input_refs=[f"sha256:{sha256}"], status="failed")
-    s.add(run)
+
+    def start_run(candidate: Provider) -> AIRun:
+        run = AIRun(
+            tenant_id=tenant_id, task_type=req.task_type, provider=candidate.name, model=candidate.model,
+            prompt_version="regulatory-upload-v1", schema_version="regulatory-summary-v1",
+            input_refs=[f"sha256:{sha256}"], status="failed",
+        )
+        s.add(run)
+        return run
+
+    run = start_run(provider)
+    fallback_attempted = False
     first_result = None
     try:
-        result = provider.generate_structured(req)
+        try:
+            result = provider.generate_structured(req)
+        except ProviderError as primary_error:
+            fallback_provider = settings.document_fallback_provider
+            fallback_model = settings.document_fallback_model
+            if not fallback_provider or not fallback_model or primary_error.status_code not in (429, 503, 504):
+                raise
+            run.error = str(primary_error)[:500]
+            _check_budget(s, tenant_id, req)
+            provider = get_provider(replace(settings, ai_provider=fallback_provider, ai_model=fallback_model))
+            run = start_run(provider)
+            fallback_attempted = True
+            result = provider.generate_structured(req)
         first_result = result
         try:
             _validate_result(result.data, pages)
@@ -492,7 +515,10 @@ async def analyze_upload(
         run.error = str(exc)[:500]
         s.flush()
         s.commit()
-        raise HTTPException(exc.status_code, str(exc)) from exc
+        detail = str(exc)
+        if fallback_attempted:
+            detail = f"Analysis tried both {settings.ai_provider} and {provider.name}. Last provider error: {detail}"
+        raise HTTPException(exc.status_code, detail) from exc
     except ValueError as exc:
         run.status, run.error = "invalid_output", str(exc)[:500]
         if first_result:
@@ -507,7 +533,7 @@ async def analyze_upload(
             run.model, run.request_id = first_result.model, first_result.request_id
             run.input_tokens, run.output_tokens, run.latency_ms = first_result.input_tokens, first_result.output_tokens, first_result.latency_ms
             run.cost_usd = first_result.cost(settings)
-        run.error = str(exc)[:500]
+        run.error = run.error or str(exc)[:500]
         s.flush()
         s.commit()
         raise HTTPException(429, str(exc)) from exc

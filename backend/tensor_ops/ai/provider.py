@@ -72,6 +72,11 @@ class AnthropicProvider:
                 output_config={"format": {"type": "json_schema", "schema": req.schema}},
             )
         except anthropic.APIError as e:
+            if isinstance(e, anthropic.APITimeoutError):
+                raise ProviderError("Anthropic request timed out", status_code=504) from e
+            if isinstance(e, anthropic.APIStatusError) and e.status_code in (429, 500, 502, 503, 504, 529):
+                status = 429 if e.status_code == 429 else 503
+                raise ProviderError("Anthropic is temporarily unavailable", status_code=status) from e
             raise ProviderError(f"provider error: {type(e).__name__}") from e
         latency = int((time.monotonic() - t0) * 1000)
         if resp.stop_reason in ("refusal", "max_tokens"):
@@ -134,7 +139,7 @@ class OpenRouterProvider:
                 last_exc = None
                 break
             except self._httpx.TimeoutException as e:
-                raise ProviderError("OpenRouter request timed out") from e
+                raise ProviderError("OpenRouter request timed out", status_code=504) from e
             except self._httpx.HTTPStatusError as e:
                 code = e.response.status_code
                 if code == 429 and attempt < 2:
@@ -146,6 +151,8 @@ class OpenRouterProvider:
                     raise ProviderError("OpenRouter rejected this run with HTTP 402 (billing or credit limit). Add credits/check the account billing; no analysis result was created.", status_code=402) from e
                 if code == 429:
                     raise ProviderError("OpenRouter rate limit reached. Wait briefly and retry; no analysis result was created.", status_code=429) from e
+                if code in (500, 502, 503, 504, 529):
+                    raise ProviderError("OpenRouter is temporarily unavailable", status_code=503) from e
                 if code in (401, 403):
                     raise ProviderError(f"OpenRouter rejected the API credential or model access (HTTP {code}); check provider settings.") from e
                 raise ProviderError(f"OpenRouter request failed (HTTP {code}); check key, model, and structured-output support") from e
@@ -205,7 +212,6 @@ class GeminiProvider:
         return schema
 
     def generate_structured(self, req: Request) -> AIResult:
-        from google import genai
         from google.genai import types
         t0 = time.monotonic()
         config = types.GenerateContentConfig(
@@ -359,10 +365,10 @@ def set_provider_override(p: Provider | None) -> None:
     _override = p
 
 
-def get_provider() -> Provider:
+def get_provider(settings: Settings | None = None) -> Provider:
     if _override is not None:
         return _override
-    s = get_settings()
+    s = settings if settings is not None else get_settings()
     if s.ai_provider == "anthropic":
         return AnthropicProvider(s)
     if s.ai_provider == "openrouter":

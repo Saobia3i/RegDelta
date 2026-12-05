@@ -7,11 +7,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from functools import lru_cache
 from difflib import SequenceMatcher
+from functools import lru_cache
 from itertools import combinations
 from typing import Any
-
 
 MATCH_THRESHOLD = 0.60
 HIGH_SIMILARITY_THRESHOLD = 0.84
