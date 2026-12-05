@@ -1,4 +1,4 @@
-﻿# RegDelta Product Updates
+# RegDelta Product Updates
 
 > Living phase log. Update this file at the end of every phase as required by [`product.md`](product.md). Preserve earlier entries; add new dated entries rather than replacing context.
 
@@ -246,7 +246,8 @@ This work began after the user asked to run the project and demonstrate the vide
 - Live end-to-end verification is pending after backend restart.
 
 ### Live check after selecting the fixed free endpoint
-- Backend /readyz: HTTP 200 (eady). Frontend on port 5173: HTTP 200.
+- Backend /readyz: HTTP 200 (
+eady). Frontend on port 5173: HTTP 200.
 - One OpenRouter request to google/gemma-4-31b-it:free returned HTTP 429 (rate limited) before a completion; no draft/result was created. No repeated retries were sent, to conserve the free endpoint's limits.
 - End-to-end policy analysis still needs a successful provider request and the user's real policy file. Do not present the smoke check as a client result.
 
@@ -255,7 +256,8 @@ This work began after the user asked to run the project and demonstrate the vide
 - Added a code-only compare endpoint: Unicode/whitespace normalization, stable-ID matching, token-set overlap scores, Hungarian one-to-one assignment, grouped split/merge detection, and word-level diffs. Mid-range matches are explicitly marked unclear; comparison makes no model call.
 - The current measured lexical baseline against the NIST OLIR subcategory relationship crosswalk (n=11,448 possible pairs; 155 gold relationships) produced precision 56.0% (28/50) and recall 18.1% (28/155); this is an initial baseline and Phase 2 is not complete.
 - The Regulatory changes screen now displays code comparison counts, measured precision/recall, unclear count, and inspectable section/word diffs before any client policy AI request.
-- Added ender.env.example with the Render variable names and safe placeholders; it contains no credentials. Free Gemma compatibility uses JSON mode while response content and quotes remain code-validated.
+- Added 
+ender.env.example with the Render variable names and safe placeholders; it contains no credentials. Free Gemma compatibility uses JSON mode while response content and quotes remain code-validated.
 - Local build/endpoint verification is pending.
 
 ### Borderline comparison review is model-scoped — 2026-11-19
@@ -445,3 +447,120 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Ollama local provider with automatic cloud fallback & AI summary #2 upgrade
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally (unit tests, AI safety evals, Ruff lint, and frontend build passed; full PostgreSQL-backed integration suite requires a local `RegDelta_test` Postgres instance).
+
+#### Context
+
+1. Needed local-first LLM inference via Ollama (`RegDelta_AI_PROVIDER=ollama`) with automatic graceful fallback to configured cloud API providers (`openrouter`, `anthropic`, or `gemini`) when Ollama is unavailable, has no chat models, or fails mid-request.
+2. Issue "AI summary #2": `POST /v1/regulatory/analyze-upload` produced generic summaries because it did not receive the deterministic framework comparison metrics or detected section changes.
+
+#### Changes Made
+
+- **Ollama Provider & Cloud Fallback:**
+  - Added `ollama_base_url` (`RegDelta_OLLAMA_BASE_URL`, default `http://localhost:11434`) and `ollama_model` (`RegDelta_OLLAMA_MODEL`, optional) in `backend/tensor_ops/config.py`, and allowed `ollama` in `Settings.validate()`.
+  - Added `probe_ollama_model()`, `OllamaProvider`, and `_resolve_cloud_fallback()` in `backend/tensor_ops/ai/provider.py`. On `get_provider()`, Ollama's `/api/tags` is probed with a short timeout (2s), filtering out embedding-only models (`embed`, `minilm`, `bge-`, `e5-`) and preferring `gemma4:12b` or `qwen3.5:9b` when `RegDelta_OLLAMA_MODEL` is unset.
+  - `OllamaProvider.generate_structured()` calls `/api/chat` with `"format": req.schema` and `"stream": false`, returning `AIResult(provider="ollama", reported_cost_usd=0.0)`. If Ollama is unreachable, times out, has no chat models, or hits a connection error during generation, it automatically falls back to the configured cloud API provider.
+  - Updated `AIRun` tracking in `backend/tensor_ops/api/routers/regulatory.py` to record `run.provider = result.provider` so runtime fallback accurately reflects the provider that completed the call.
+- **AI Summary #2 (Specific Change Locations + Natural-Language Metrics):**
+  - Added `_format_comparison_context()` and optional `comparison_context` form field on `POST /v1/regulatory/analyze-upload` in `backend/tensor_ops/api/routers/regulatory.py` (with automatic on-the-fly CSF 2.0 comparison fallback if `comparison_context` is omitted).
+  - Updated `OUTPUT_SCHEMA` descriptions and `analyze_upload` system prompt (`prompt_version="regulatory-upload-v2"`) so both English `summary` and `bangla_summary` explicitly pinpoint exact changed framework section IDs (e.g., `GV.OC-01`, `PR.AA-01`), affected policy/control areas and change types (`Added`, `Changed`, `Split`, `Merged`, `Removed`), and translate deterministic metrics (precision, recall, unclear matches, and change counts) into clear natural-language prose.
+  - Preserved the Python exact-quote verifier (`_exact_source_quote` and `_validate_result`) untouched.
+- **Frontend (`frontend/src/pages/RegulatoryDocumentAnalyzer.tsx`):**
+  - Sends serialized comparison `metrics`, `counts`, and top prioritized `changes` in `comparison_context` when calling `/v1/regulatory/analyze-upload`.
+  - Surfaces the active provider badge (`LOCAL OLLAMA` / provider + model) in the result header, pipeline step 03 badge, and run footer (`$0.000000 (local)` for Ollama) while keeping `DRAFT · HUMAN REVIEW REQUIRED` intact.
+
+#### Reasoning
+
+Probing `/api/tags` before constructing `OllamaProvider` and attaching a cloud fallback provider directly on the instance handles both startup unavailability and mid-run daemon stops without duplicating retry/budget logic. Passing a compact, prioritized comparison slice keeps prompts token-efficient while grounding summaries in deterministic section IDs and metrics.
+
+#### Files Affected
+
+- `backend/tensor_ops/config.py`: Added `ollama_base_url`, `ollama_model`, and `ollama` provider validation.
+- `backend/tensor_ops/ai/provider.py`: Added `probe_ollama_model`, `OllamaProvider`, `_resolve_cloud_fallback`, and `get_provider` fallback logic.
+- `backend/tensor_ops/api/routers/regulatory.py`: Added `_format_comparison_context`, `comparison_context` form input, upgraded `OUTPUT_SCHEMA` and `regulatory-upload-v2` prompt, and synced `run.provider` with `result.provider`.
+- `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx`: Attached `comparison_context` to upload analysis requests, preserved multi-line summary formatting, and displayed active `ollama` / cloud provider badges.
+- `backend/tests/test_ai_and_review.py`: Added unit tests for `OllamaProvider` structured output/model selection, fallback on unreachable/embedding-only/empty models, runtime connection fallback, and `comparison_context` injection.
+- `.env.example`: Documented `RegDelta_OLLAMA_BASE_URL` and `RegDelta_OLLAMA_MODEL`.
+
+#### Verification
+
+- `ruff check` on all 4 modified Python files: passed with 0 errors.
+- `pytest --noconftest tests/test_ai_and_review.py -k "ollama or anthropic or schemas" -q`: 7 passed.
+- Direct Python smoke test of `_format_comparison_context` and `_validate_result`: passed.
+- `python -m evals.run_evals` in `backend/`: passed (10/10 heldout cases, `output_validity=1.0`, `citation_validity=1.0`, `injection_detection=1.0`, `adversarial_rejection=1.0`).
+- `npm run build` in `frontend/`: passed (`tsc --noEmit` + Vite production build, 45 modules transformed).
+- Full `pytest tests -q` in `backend/`: blocked by `conftest.py` session fixture requiring a local PostgreSQL test server (`/tmp/.s.PGSQL.5432`, not running in this environment).
+
+#### Remaining Issues / Next Steps
+
+Run the full PostgreSQL-backed `pytest tests -q` suite in an environment with the local `RegDelta_test` PostgreSQL server running (or CI), and smoke-test live local Ollama inference with `gemma4:12b` or `qwen3.5:9b` against `NIST-CSF-2.0.pdf`.
+
+
+
+### Full Regulatory Workflow Audit (Steps 1–6) & Multi-Provider AI Upgrade
+
+- **Date:** 2026-12-06
+- **Status:** Implemented and verified locally (unit tests, AI safety evals, NIST OLIR lexical baseline, Ruff lint, and frontend production build passed; PostgreSQL-backed integration tests require a running local `RegDelta_test` Postgres server).
+
+#### Context
+Audited the RegDelta codebase end-to-end against the TensorSec Team Brief & Plan across Steps 1–6, multi-provider AI failover (local Ollama + OpenRouter, Gemini, and Anthropic with per-provider model selection), client profile personalization, AI Summary #2 and AI Summary Checker improvements, persistent human approval/rejection loops, and UI guardrails (`DRAFT`, `SAMPLE`, Bangla `1.75×`, and prohibited `"compliant"`/`"certified"` wording checks). External GitHub issue creation is explicitly out of scope; `GitHubConnector` remains strictly read-only (`validate_connection`, `sync`, `health_check` only) per `AGENTS.md` and `docs/THREAT_MODEL.md`.
+
+#### Changes Made
+1. **Multi-Provider AI Routing & Fallback Chain (`config.py`, `ai/provider.py`):**
+   - Added per-provider model settings (`RegDelta_OPENROUTER_MODEL`, `RegDelta_GEMINI_MODEL`, `RegDelta_ANTHROPIC_MODEL`), ordered fallback chain (`RegDelta_AI_FALLBACK_CHAIN`), and `1.5s` default Ollama `/api/tags` probe timeout.
+   - Added `FallbackChainProvider`, `list_ollama_chat_models()`, `resolve_cloud_fallbacks()`, `describe_available_providers()`, and per-request `provider_override`/`model_override` support in `get_provider()`.
+   - Added `GET /v1/regulatory/ai-providers` so the UI displays configured/reachable local and cloud providers and selectable models without exposing credentials.
+2. **Step 1 — Autonomous Version Detection (`models.py`, `0004_regulatory_workflow.py`, `services/regulatory_watch.py`, `jobs/handlers.py`, `regulatory.py`):**
+   - Added tenant-scoped, RLS-protected `regulatory_watch_sources` table and `RegulatoryWatchSource` model.
+   - Implemented `check_watch_source()` and `ensure_default_watch_source()` supporting `bundled`, `folder`, and `url` sources with SHA-256 diffing against `last_sha256` and `audit_events` logging.
+   - Registered `@handler("regulatory_watch")` in `jobs/handlers.py` and added `GET/POST /v1/regulatory/watch-sources` and `POST /v1/regulatory/watch-sources/check`.
+3. **Step 2 — Deterministic + LLM-Assisted Diff Engine (`services/regulatory_compare.py`, `regulatory.py`):**
+   - Verified all 7 change types (`Added`, `Removed`, `Changed`, `Reworded`, `Renumbered`, `Split`, `Merged`) and confirmed strict isolation of the 211-row NIST OLIR crosswalk from comparison inputs.
+   - Added `resolve_unclear_matches()` to send only borderline `unclear` pairs to the AI model, recording `classification_source="model"` and updating `counts`/`unclear_count`, wired via `resolve_unclear=true` on `/v1/regulatory/compare-framework-upload`.
+4. **Steps 3–5 — Client Policy Mapping, Profile-Aware Drafting, AI Summary #2 & AI Summary Checker (`regulatory.py`):**
+   - Added `GET /v1/regulatory/policies` returning workspace `Policy` records plus the visibly labelled `SAMPLE` policy (`Sample-Client-Access-Policy.md`).
+   - Added client profile fields (`client_industry`, `policy_tone`, `jurisdiction`, `preferred_language`) to `/v1/regulatory/analyze-upload` and `/v1/regulatory/analyze-impact`.
+   - Upgraded `/v1/regulatory/analyze-impact` to verify both `regulation_quote` and `policy_quote` verbatim, compute `quote_verify_rate`, auto-abstain low-confidence (`< 0.55`) or zero-quote items to `needs_human_review`, and persist findings in `regulatory_findings`.
+   - Added deterministic `_check_summary_quality()` (AI Summary Checker) to sanitize prohibited `"compliant"`/`"certified"` phrasing, verify section-ID grounding against comparison diffs, verify quotes, and guarantee natural-language precision/recall/count explanations in English and Bangla.
+5. **Step 6 — Persistent Human Approval/Rejection Loop (`models.py`, `0004_regulatory_workflow.py`, `regulatory.py`):**
+   - Added tenant-scoped, RLS-protected `regulatory_findings` table (`RegulatoryFinding`, with zero external issue-tracker columns).
+   - Added `GET /v1/regulatory/findings` and `POST /v1/regulatory/findings/{finding_id}/decision` supporting persistent `approve`, `edit`, and `reject` (requiring reviewer comment and re-triggering Step 4 drafting with reviewer feedback), with append-only `audit_events` logging.
+   - Step 7 external actions are not triggered automatically; `GitHubConnector` remains strictly read-only for evidence snapshots, and approved findings can be exported locally as Markdown.
+6. **Frontend Workbench & Guardrails (`RegulatoryDocumentAnalyzer.tsx`, `regulatory-changes.css`):**
+   - Wired Step 1 watched-source bar, AI provider/model selector, Client Profile controls, Step 2 `resolve_unclear` toggle, AI Summary Checker verification pills, `DRAFT` (`--warning`) and `SAMPLE` (`--brand-red-text`) badges, Bangla `lang="bn"` with `Noto Sans Bengali` at `1.75×` line-height, and Steps 3–6 persistent **Approve · Edit · Reject** queue (exact `design.md` order) with local Markdown export for approved actions.
+
+#### Reasoning
+Separating per-provider model defaults prevents cross-provider model-ID mismatches during failover (e.g., passing an OpenRouter slug to Gemini). Persisting regulatory findings and watch sources in RLS-protected PostgreSQL tables with append-only `audit_events` closes the Step 1 and Step 6 durability gaps while keeping external write integrations out of scope and preserving `GitHubConnector` as strictly read-only.
+
+#### Files Affected
+- `backend/tensor_ops/config.py`: Per-provider model defaults, `ai_fallback_chain`, and `regulatory_watch_dir`.
+- `backend/tensor_ops/ai/provider.py`: `FallbackChainProvider`, `list_ollama_chat_models`, `resolve_cloud_fallbacks`, `describe_available_providers`, `1.5s` Ollama probe timeout, per-request overrides.
+- `backend/tensor_ops/models.py` & `backend/migrations/versions/0004_regulatory_workflow.py`: `RegulatoryWatchSource` and `RegulatoryFinding` models + migration with tenant RLS policies and `RegDelta_app` grants.
+- `backend/tensor_ops/services/regulatory_watch.py` & `backend/tensor_ops/jobs/handlers.py`: Step 1 SHA-256 version watch service and `regulatory_watch` job handler.
+- `backend/tensor_ops/services/regulatory_compare.py`: `resolve_unclear_matches()` for Step 2 LLM borderline labeling.
+- `backend/tensor_ops/api/routers/regulatory.py`: Steps 1–6 endpoints, client profile prompting, `_check_summary_quality()`, and safe-language sanitization.
+- `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx` & `frontend/src/pages/regulatory-changes.css`: Regulatory workbench UI, design tokens (`--warning`, `--brand-red-text`), Bangla `1.75×` typography, and local Markdown export for approved actions.
+- `backend/tests/test_regulatory_workflow.py` & `.env.example`: Unit + Postgres integration tests and documented environment variables.
+
+#### Technical Details
+- Migration `0004` revises `0003` and enables PostgreSQL RLS on `regulatory_watch_sources` and `regulatory_findings` using the exact `app.tenant_ids` policy pattern from `0002`/`0003`.
+- `compare_frameworks()` remains 100% deterministic with zero score contamination from the NIST OLIR gold set.
+- `GitHubConnector` (`backend/tensor_ops/connectors/github.py`) remains strictly read-only (`validate_connection`, `sync`, `health_check` only); external GitHub issue creation is out of scope.
+
+#### Impact
+Steps 1–6 of the RegDelta workflow are wired end-to-end across backend APIs, durable PostgreSQL models/migrations, job handlers, and the frontend workbench, with multi-provider Ollama/OpenRouter/Gemini/Anthropic failover and local Markdown export for approved actions.
+
+#### Verification
+- Repo-wide search for `create_github_issue`, `create-github-issue`, and `GITHUB_ISSUES`: **0 references**.
+- `pytest --noconftest tests/test_regulatory_workflow.py tests/test_ai_and_review.py -k "..." -q`: **11 passed** (Ollama, Anthropic, `FallbackChainProvider`, per-provider fallbacks, Step 2 model resolution, Step 4–5 AI Summary Checker & quote verification).
+- `python -m evals.run_evals`: **Passed** (10/10 heldout cases; `output_validity=1.0`, `citation_validity=1.0`, `injection_detection=1.0`, `adversarial_rejection=1.0`).
+- Exact NIST OLIR lexical baseline command: **Passed with zero regression** (`Precision: 0.56`, `Recall: 0.1806`, `TP: 28`, `FP: 22`, `FN: 127`, `Unclear: 14`, `Predicted: 50`).
+- `ruff check` on all modified/added Python files: **Passed with 0 errors**.
+- `npm run build` in `frontend/`: **Passed** (`tsc --noEmit` + Vite production build, 45 modules transformed).
+- Full PostgreSQL-backed `pytest tests -q` was blocked in this environment because local PostgreSQL (`/tmp/.s.PGSQL.5432`) is not running; migration `0004` and the DB integration tests in `tests/test_regulatory_workflow.py` should be executed against a running PostgreSQL instance or CI.
+
+#### Remaining Issues / Next Steps
+- Run `alembic upgrade head` (applying migration `0004`) and the full PostgreSQL-backed `pytest tests -q` suite in an environment with PostgreSQL running (or GitHub Actions CI).
