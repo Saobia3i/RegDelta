@@ -110,6 +110,20 @@ def _maximum_assignment(scores: list[list[float]]) -> list[tuple[int, int]]:
     return [(i, j) for i, j in pairs if i < rows and j < cols]
 
 
+def _eligible_matches(scores: list[list[float]]) -> list[tuple[int, int]]:
+    matches = [(i, j) for i, j in _maximum_assignment(scores) if scores[i][j] >= MATCH_THRESHOLD]
+    used_rows = {i for i, _ in matches}
+    used_cols = {j for _, j in matches}
+    rows = [i for i in range(len(scores)) if i not in used_rows]
+    cols = [j for j in range(len(scores[0])) if j not in used_cols] if scores else []
+    # Recover eligible matches between sections left behind after weak pairs were discarded.
+    remaining = [
+        [score if (score := scores[i][j]) >= MATCH_THRESHOLD else 0.0 for j in cols]
+        for i in rows
+    ]
+    return matches + [(rows[i], cols[j]) for i, j in _maximum_assignment(remaining) if remaining[i][j] >= MATCH_THRESHOLD]
+
+
 def _classify(old: dict[str, str], new: dict[str, str], score: float) -> tuple[str, str]:
     if old["id"] == new["id"]:
         if score >= 0.995:
@@ -170,10 +184,8 @@ def compare_frameworks(dataset: dict[str, Any], uploaded_new_sections: list[dict
                    for a in remaining_old]
     accepted_old: set[str] = set()
     accepted_new: set[str] = set()
-    for i, j in _maximum_assignment(pair_scores):
+    for i, j in _eligible_matches(pair_scores):
         score = pair_scores[i][j]
-        if score < MATCH_THRESHOLD:
-            continue
         old_id, new_id = remaining_old[i], remaining_new[j]
         kind, reason = _classify(old[old_id], new[new_id], score)
         items.append(_item([old[old_id]], [new[new_id]], kind, score, reason))
