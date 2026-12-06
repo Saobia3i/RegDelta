@@ -55,13 +55,16 @@ type QualityChecks = {
   safe_language_passed: boolean;
   warnings: string[];
 };
+type Citation = { id: string; page: number; quote: string; supports: string };
+type ItemEvidence = { citation_ids: string[]; needs_human_review: boolean; unverified_pages: number[] };
 type DocumentResult = {
   result: {
-    summary: string;
-    bangla_summary: string;
-    draft_policy_update?: string;
-    key_actions: { action: string; owner_suggestion: string }[];
-    citations: { page: number; quote: string; supports: string }[];
+    summary: string | null;
+    bangla_summary: string | null;
+    summary_evidence: ItemEvidence;
+    draft_policy_update?: string | null;
+    key_actions: ({ action: string; owner_suggestion: string } & ItemEvidence)[];
+    citations: Citation[];
     needs_human_review: boolean;
   };
   quality_checks?: QualityChecks;
@@ -152,6 +155,23 @@ const IMPACT_LABELS: Record<string, string> = {
   conflict: "Conflict",
   needs_human_review: "Needs human review",
 };
+
+function EvidenceStatus({ evidence, citations }: { evidence: ItemEvidence; citations: Citation[] }) {
+  const pages = [...new Set(citations.filter((citation) => evidence.citation_ids.includes(citation.id)).map((citation) => citation.page))];
+  return (
+    <p className="rd-chart-note">
+      {evidence.needs_human_review && (
+        <>
+          <strong className="rd-impact-status needs_human_review">Needs review</strong>{" "}
+          {evidence.unverified_pages.length
+            ? `Could not verify a quote on ${evidence.unverified_pages.length === 1 ? "page" : "pages"} ${evidence.unverified_pages.join(", ")}.`
+            : "One or more source references could not be verified."}
+        </>
+      )}
+      {pages.length > 0 && ` Verified quote${pages.length === 1 ? " on page" : "s on pages"} ${pages.join(", ")}.`}
+    </p>
+  );
+}
 
 export default function RegulatoryDocumentAnalyzer() {
   const me = useMe();
@@ -428,8 +448,11 @@ export default function RegulatoryDocumentAnalyzer() {
         payload.edited_policy_update = editPolicyText;
         payload.edited_remediation_task = editTaskText;
       }
-      const res = await api.post<{ finding: FindingRecord; redrafted: boolean }>(`/v1/regulatory/findings/${finding.id}/decision`, payload);
+      const res = await api.post<{ finding: FindingRecord; redrafted: boolean; redraft_skip_reason?: string | null }>(`/v1/regulatory/findings/${finding.id}/decision`, payload);
       setFindings((prev) => prev.map((f) => (f.id === finding.id ? res.finding : f)));
+      if (res.redraft_skip_reason === "budget_exhausted") {
+        setImpactError("Rejection saved. The AI budget was exhausted, so a new draft was skipped.");
+      }
       setEditingId(null);
       setRejectingId(null);
       setRejectComment("");
@@ -463,6 +486,8 @@ export default function RegulatoryDocumentAnalyzer() {
   const hasInput = !!file;
   const shownChanges = comparison?.changes.slice(0, showAllDiff ? comparison.changes.length : 8) || [];
   const verifiedCitations = analysis?.result.citations.length || 0;
+  const hasUnverifiedItems = analysis && (analysis.result.summary_evidence.needs_human_review
+    || analysis.result.key_actions.some((action) => action.needs_human_review));
   const approvedCount = findings.filter((f) => f.review_state === "approved" || f.review_state === "edited").length;
   const filteredFindings = findings.filter((f) => {
     if (filterReview === "approved" && f.review_state !== "approved" && f.review_state !== "edited") return false;
@@ -482,8 +507,8 @@ export default function RegulatoryDocumentAnalyzer() {
     { n: "01", title: "Detect & ingest", state: comparison || primaryWatch?.last_sha256 ? "done" : hasInput ? "partial" : "ready", badge: primaryWatch?.last_sha256 ? "SHA-256 tracked" : comparison ? comparison.input.parsed_sections + " sections parsed" : "Ready", body: "Check watched regulatory sources or upload a versioned PDF with SHA-256 provenance." },
     { n: "02", title: "Compare versions", state: comparison ? "done" : "pending", badge: comparison ? comparison.changes.length + " detected changes" : "After PDF parsing", body: "Deterministic Hungarian diff with optional LLM labeling for borderline unclear matches." },
     { n: "03", title: "Map client policy", state: findings.length ? "done" : "pending", badge: findings.length ? findings.length + " mapped findings" : "Run Step 3 below", body: "Maps changes to workspace or SAMPLE client policy into 4 safe statuses." },
-    { n: "04", title: "Draft (profile-aware)", state: analysis || findings.length ? "done" : "pending", badge: analysis ? `Live · ${analysis.run.provider}` : "DRAFT tagged", body: "Tailors policy amendments, fix tasks, and Bangla summaries to the client profile." },
-    { n: "05", title: "Verify quotes (code)", state: analysis || findings.length ? "done" : "pending", badge: analysis ? verifiedCitations + " verified quotes" : "Code-only verifier", body: "Strips unverified quotes; downgrades zero-quote or low-confidence items to review." },
+    { n: "04", title: "Draft (profile-aware)", state: analysis && !analysis.result.summary ? "partial" : analysis || findings.length ? "done" : "pending", badge: analysis ? `Live · ${analysis.run.provider}` : "DRAFT tagged", body: "Tailors policy amendments, fix tasks, and Bangla summaries to the client profile." },
+    { n: "05", title: "Verify quotes (code)", state: hasUnverifiedItems ? "partial" : analysis || findings.length ? "done" : "pending", badge: analysis ? verifiedCitations + " verified quotes" : "Code-only verifier", body: "Strips unverified quotes; downgrades zero-quote or low-confidence items to review." },
     { n: "06", title: "Human approval", state: approvedCount > 0 ? "done" : "gate", badge: approvedCount ? `${approvedCount} approved` : "Reviewer required", body: "Persisted Approve / Edit / Reject loop with audit history and rejection re-drafting." },
     { n: "07", title: "External action", state: "gate", badge: "Not triggered", body: "External actions are not triggered automatically; export approved action plans locally as Markdown." },
   ];
@@ -749,17 +774,20 @@ export default function RegulatoryDocumentAnalyzer() {
             </div>
           )}
 
-          <div className="rd-result-grid">
-            <article className="rd-result-card">
-              <span className="rd-kicker">ENGLISH SUMMARY · <span className="rd-draft-pill">DRAFT</span></span>
-              <p style={{ whiteSpace: "pre-line" }}>{analysis.result.summary}</p>
-            </article>
-            <article className="rd-result-card rd-bangla-card">
-              <span className="rd-kicker">BANGLA ACTION SUMMARY · <span className="rd-draft-pill">DRAFT</span></span>
-              <p lang="bn" style={{ whiteSpace: "pre-line" }}>{analysis.result.bangla_summary}</p>
-              <small>Bangla reviewer approval is required before client use.</small>
-            </article>
-          </div>
+          {analysis.result.summary ? (
+            <div className="rd-result-grid">
+              <article className="rd-result-card">
+                <span className="rd-kicker">ENGLISH SUMMARY · <span className="rd-draft-pill">DRAFT</span></span>
+                <p style={{ whiteSpace: "pre-line" }}>{analysis.result.summary}</p>
+              </article>
+              <article className="rd-result-card rd-bangla-card">
+                <span className="rd-kicker">BANGLA ACTION SUMMARY · <span className="rd-draft-pill">DRAFT</span></span>
+                <p lang="bn" style={{ whiteSpace: "pre-line" }}>{analysis.result.bangla_summary}</p>
+                <small>Bangla reviewer approval is required before client use.</small>
+              </article>
+            </div>
+          ) : <p>The English and Bangla summaries were withheld because their evidence could not be verified.</p>}
+          <EvidenceStatus evidence={analysis.result.summary_evidence} citations={analysis.result.citations} />
 
           {analysis.result.draft_policy_update && (
             <article className="rd-result-card" style={{ marginTop: 12 }}>
@@ -774,12 +802,13 @@ export default function RegulatoryDocumentAnalyzer() {
                 <span className="rd-kicker">DRAFT ACTION {index + 1}</span>
                 <p>{action.action}</p>
                 <small>Suggested owner: {action.owner_suggestion}</small>
+                <EvidenceStatus evidence={action} citations={analysis.result.citations} />
               </section>
             ))}
           </div>
           <div className="rd-change-list">
             {analysis.result.citations.map((citation, index) => (
-              <article className="rd-change-card" key={index}>
+              <article className="rd-change-card" key={citation.id}>
                 <header>
                   <div><span className="rd-kicker">SOURCE CITATION {index + 1} · PAGE {citation.page}</span><h3>Verified against uploaded PDF</h3></div>
                   <span className="rd-impact-status evidence_found">✓ Found word for word</span>
