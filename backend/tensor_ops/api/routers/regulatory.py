@@ -179,7 +179,7 @@ def _verify_document_summary(
             or not isinstance(data.get("summary"), str) or not data["summary"].strip()
             or not isinstance(data.get("bangla_summary"), str) or not data["bangla_summary"].strip()
             or not isinstance(data.get("needs_human_review"), bool)
-            or not isinstance(data.get("key_actions"), list) or not data["key_actions"]
+            or not isinstance(data.get("key_actions"), list)
             or not isinstance(data.get("citations"), list)):
         raise ValueError("Model output did not match the required summary schema.")
     by_page = {page["page"]: page["text"] for page in pages}
@@ -219,18 +219,21 @@ def _verify_document_summary(
     for action in data["key_actions"]:
         if (not isinstance(action, dict) or not isinstance(action.get("action"), str)
                 or not action["action"].strip() or not isinstance(action.get("owner_suggestion"), str)):
-            raise ValueError("Model output contained an invalid action item.")
+            continue
         actions.append({
             "action": action["action"], "owner_suggestion": action["owner_suggestion"],
             **evidence(action.get("citation_ids")),
         })
+    omitted_action_count = len(data["key_actions"]) - len(actions)
     return {
         "summary": data["summary"] if summary_evidence["citation_ids"] else None,
         "bangla_summary": data["bangla_summary"] if summary_evidence["citation_ids"] else None,
         "summary_evidence": summary_evidence,
         "key_actions": actions,
+        "omitted_action_count": omitted_action_count,
         "citations": [citation for citation_id, citation in verified.items() if citation_id in referenced],
         "needs_human_review": (data["needs_human_review"] or summary_evidence["needs_human_review"]
+                               or omitted_action_count > 0 or not actions
                                or any(action["needs_human_review"] for action in actions)),
     }, {citation_id: page for citation_id, page in failed_pages.items() if citation_id in referenced and page in by_page}
 
@@ -611,7 +614,8 @@ async def analyze_upload(
     audit.record(s, "regulatory.document_analyzed", tenant_id=tenant_id, actor_id=p.id, target_type="ai_run", target_id=run.id,
                  file_sha256=sha256, document_type=document_type, page_count=len(pages), extracted_characters=sum(len(x["text"]) for x in pages),
                  provider=run.provider, model=run.model, verified_citations=len(draft["citations"]),
-                 needs_human_review=draft["needs_human_review"], citation_repair=repair_status)
+                 needs_human_review=draft["needs_human_review"], omitted_action_count=draft["omitted_action_count"],
+                 citation_repair=repair_status)
     s.flush()
     return {
         "result": draft,

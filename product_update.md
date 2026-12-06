@@ -525,3 +525,41 @@ Five boundary cases failed before the fix. All 130 backend tests passed against 
 
 Live AI providers were outside the test run. This change builds on the item-level evidence behavior in the partial-citation PR.
 
+### Keep verified summaries when model actions are malformed
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+A single malformed action item caused the summary endpoint to return HTTP 502 even when other content had verified evidence.
+
+#### Changes Made
+
+Skip malformed action items, keep verified draft content, flag the overall draft for review, and report how many actions were omitted in result and audit metadata.
+
+#### Reasoning
+
+Evaluate draft actions individually while preserving the endpoint requirement that at least one cited quote verifies.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` preserves usable actions and summaries and records the omission count.
+- `backend/tests/test_regulatory_partial_actions.py` adds seven API scenarios and a unit test for citations attached only to omitted items.
+
+#### Technical Details
+
+Malformed action entries are skipped before their references are registered. A missing set of usable actions keeps the overall review flag set. The top-level action field still must be an array.
+
+#### Impact
+
+A response can return supported summaries with an empty action list. Existing per-item review metadata and rejection when all evidence fails remain in place.
+
+#### Verification
+
+The seven API cases reproduced the old defect or its error-path behavior. All 63 focused tests passed with PostgreSQL and scripted providers. The branch-only full run surfaced the existing ambiguous spreadsheet reference failure addressed in PR #17. Ruff and diff checks passed.
+
+#### Remaining Issues / Next Steps
+
+AI providers were simulated during regression testing.
+
