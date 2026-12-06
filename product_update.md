@@ -483,3 +483,41 @@ The new regression test and backend lint passed. On bundled NIST inventories, pr
 
 Review whether the uploaded-PDF recall decrease is an acceptable trade-off before merging.
 
+### Recover an assignment when it produces more eligible section pairs
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+When all remaining assignments were weighted, a below-threshold candidate could protect a higher-scoring pair and prevent two eligible matches from being reported.
+
+#### Changes Made
+
+Keep the existing matching and recovery pass. Check a threshold-filtered assignment and adopt it only when it increases the number of publishable pairs. Add 15 backend test cases.
+
+#### Reasoning
+
+The alternate assignment can recover eligible matches that require replacing an existing pair. Keeping established choices at equal coverage preserved the official NIST output.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/regulatory_compare.py` considers the alternative.
+- `backend/tests/test_regulatory_comparison_invariants.py` covers thresholds, matrix shapes, uniqueness, order, uploaded inventory and evaluation metrics, and the public comparison service regression.
+
+#### Technical Details
+
+The alternate Hungarian input zeroes weights below the review threshold. The second candidate is only considered when at least one more pair is possible. Gold relationships are still used only to report evaluation metrics.
+
+#### Impact
+
+Some comparisons can produce additional reviewable matches. The 108-by-106 official NIST run produced the same complete output as the base assignment fix, including 30 true positives of 48 predictions against 155 gold relationships.
+
+#### Verification
+
+The threshold regression originally produced one eligible pair. It now produces two. All 116 backend tests and Ruff passed.
+
+#### Remaining Issues / Next Steps
+
+Evaluation of other regulatory inventories remains outside this check.
+
