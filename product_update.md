@@ -483,3 +483,41 @@ Both new API cases and the existing exception workflow case passed, along with b
 
 Existing historical records and ambiguity between multiple controls mapped to one standard reference are separate issues.
 
+### Report malformed assessment test rows without aborting imports
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+One invalid optional population could fail the full test log import. Fractions could be truncated, and an explicitly invalid test date became today's date.
+
+#### Changes Made
+
+Validate sample, deviation and population cells as bounded whole numbers. Report unparseable explicit dates on their spreadsheet row.
+
+#### Reasoning
+
+Assurance evidence needs its actual counts and test date. A malformed row should leave valid rows available for preview and apply.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/assurance.py` validates spreadsheet fields before building test rows.
+- `backend/tests/test_assurance_import_numbers.py` covers malformed counts and dates alongside valid rows.
+
+#### Technical Details
+
+Integral decimal values such as 15.0 are accepted. The sample limits match manual submissions, population fits its database type, and blank optional populations and dates keep their existing defaults.
+
+#### Impact
+
+Preview and apply agree on which test rows can be recorded. The PR builds on the shared sample-count validator from PR #11.
+
+#### Verification
+
+Reproduced the import failure and the silently accepted date. All three focused tests and backend lint passed.
+
+#### Remaining Issues / Next Steps
+
+Merge after PR #11, then exercise the usual spreadsheet preview workflow.
+
