@@ -8,12 +8,13 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from sqlalchemy import text
+from sqlalchemy import select
 
 from ..config import get_settings
 from ..db import new_session
 from ..jobs import handlers  # noqa: F401  (register job handlers)
 from ..logging import configure_logging, correlation_id
+from ..models import Job, User
 from .routers import (
     ai,
     assurance,
@@ -76,7 +77,9 @@ def create_app() -> FastAPI:
     def readyz() -> JSONResponse:
         try:
             with new_session() as s:
-                s.execute(text("select 1"))
+                # Check application schema access without reading rows.
+                s.execute(select(User.id).limit(0))
+                s.execute(select(Job.id).limit(0))
             return JSONResponse({"status": "ready"})
         except Exception:  # noqa: BLE001
             return JSONResponse({"status": "db_unavailable"}, status_code=503)

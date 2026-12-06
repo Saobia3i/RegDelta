@@ -445,3 +445,41 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Check application schema in backend readiness
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+`/readyz` reported HTTP 200 for reachable PostgreSQL even when the application tables were unavailable.
+
+#### Changes Made
+
+Probe the user and job tables with the application role and return the existing HTTP 503 response on failure.
+
+#### Reasoning
+
+Check baseline schema visibility with two zero-row queries. Keep the existing liveness and readiness response contracts.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/main.py` adds application-table access checks.
+- `backend/tests/test_connectors_deletion_config.py` verifies the failure and healthy paths with PostgreSQL.
+
+#### Technical Details
+
+Each `SELECT` projects an identifier and uses `LIMIT 0`. The check verifies access to the core tables without reading user or job rows.
+
+#### Impact
+
+A database with missing or inaccessible core tables no longer passes readiness. `/healthz` continues to indicate whether the API process responds.
+
+#### Verification
+
+The regression returned HTTP 200 before the change. All 14 connector, deletion, and configuration tests passed afterward. Ruff and `git diff --check` passed.
+
+#### Remaining Issues / Next Steps
+
+The two table checks cover baseline schema access. The migration process remains responsible for full schema version tracking.
+

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from contextlib import contextmanager
 
 import httpx
 import pytest
@@ -238,3 +239,22 @@ def test_security_headers_and_request_ids(client):
     assert r.headers["x-request-id"] == "abc123" and r.headers["x-content-type-options"] == "nosniff"
     assert client.get("/readyz").json()["status"] == "ready"
     assert "/v1/evidence/upload-sessions" in client.get("/openapi.json").json()["paths"]
+
+
+def test_readiness_requires_the_application_schema(client, monkeypatch):
+    from RegDelta_ops.api import main
+
+    original_new_session = main.new_session
+
+    @contextmanager
+    def without_app_tables():
+        with original_new_session() as session:
+            session.execute(text("SET LOCAL search_path TO pg_catalog"))
+            yield session
+
+    assert client.get("/readyz").status_code == 200
+    monkeypatch.setattr(main, "new_session", without_app_tables)
+    response = client.get("/readyz")
+    assert response.status_code == 503
+    assert response.json() == {"status": "db_unavailable"}
+    assert client.get("/healthz").status_code == 200
