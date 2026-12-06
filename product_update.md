@@ -445,3 +445,41 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Distinguish OpenRouter connection failures from unusable completions
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+A transient OpenRouter connection failure was classified as a generic HTTP 502, bypassing the configured backup. Unexpected successful HTTP responses could also raise an unhandled Python exception.
+
+#### Changes Made
+
+Classify transport outages as HTTP 503 and validate completion structure, identifying metadata, usage, and cost before constructing an AI result.
+
+#### Reasoning
+
+The existing document-summary fallback already handles known transient statuses. Typed errors also let callers record malformed responses through the existing failure path.
+
+#### Files Affected
+
+- `backend/tensor_ops/ai/provider.py` classifies connection errors and validates the adapter response.
+- `backend/tests/test_openrouter_errors.py` exercises the adapter with a mock HTTP transport and verifies summary fallback and run recording through the API.
+
+#### Technical Details
+
+Connection and remote protocol errors are eligible for the configured fallback. Timeouts remain HTTP 504. Malformed completions return controlled HTTP 502. Missing usage retains the existing default estimation behavior.
+
+#### Impact
+
+Summary requests can recover from an OpenRouter connection outage. Invalid responses are recorded with a controlled error and do not trigger the backup. No frontend or configuration change is needed.
+
+#### Verification
+
+All 125 backend tests and Ruff passed. The adapter was exercised with an HTTP transport mock and the API tests used PostgreSQL.
+
+#### Remaining Issues / Next Steps
+
+Live model delivery and outages were outside this test run.
+
