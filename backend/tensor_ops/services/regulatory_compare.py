@@ -121,7 +121,15 @@ def _eligible_matches(scores: list[list[float]]) -> list[tuple[int, int]]:
         [score if (score := scores[i][j]) >= MATCH_THRESHOLD else 0.0 for j in cols]
         for i in rows
     ]
-    return matches + [(rows[i], cols[j]) for i, j in _maximum_assignment(remaining) if remaining[i][j] >= MATCH_THRESHOLD]
+    matches.extend((rows[i], cols[j]) for i, j in _maximum_assignment(remaining) if remaining[i][j] >= MATCH_THRESHOLD)
+    if len(matches) == min(len(scores), len(scores[0]) if scores else 0):
+        return matches
+
+    # A filtered assignment can recover more publishable pairs by changing an
+    # existing pair. Preserve existing choices when coverage does not improve.
+    eligible = [[score if score >= MATCH_THRESHOLD else 0.0 for score in row] for row in scores]
+    alternative = [(i, j) for i, j in _maximum_assignment(eligible) if eligible[i][j] >= MATCH_THRESHOLD]
+    return alternative if len(alternative) > len(matches) else matches
 
 
 def _classify(old: dict[str, str], new: dict[str, str], score: float) -> tuple[str, str]:
