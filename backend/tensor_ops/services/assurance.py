@@ -11,6 +11,7 @@ import re
 import uuid
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import func, select
@@ -219,6 +220,18 @@ def _parse_date(v: Any) -> date | None:
     return None
 
 
+def _parse_count(value: object, label: str, maximum: int) -> int:
+    if value in (None, ""):
+        return 0
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ValueError(f"{label} must be a whole number between 0 and {maximum}") from exc
+    if not number.is_finite() or not 0 <= number <= maximum or number != number.to_integral_value():
+        raise ValueError(f"{label} must be a whole number between 0 and {maximum}")
+    return int(number)
+
+
 def import_sheet(s: Session, eng: Engagement, filename: str, data: bytes, *, kind: str, apply: bool,
                  create_tasks: bool, actor_id: uuid.UUID) -> dict[str, Any]:
     sheet, rows = read_table(filename, data)
@@ -274,13 +287,11 @@ def import_sheet(s: Session, eng: Engagement, filename: str, data: bytes, *, kin
                 ec_obj[ec.id] = ec
         else:
             try:
-                samples = int(float(cell(r, "samples") or 0))
-                devs = int(float(cell(r, "deviations") or 0))
-            except (ValueError, TypeError, OverflowError):
-                log["invalid"].append({"row": n, "issue": "samples/deviations must be numbers"})
-                continue
-            try:
+                samples = _parse_count(cell(r, "samples"), "samples tested", 100_000)
+                devs = _parse_count(cell(r, "deviations"), "deviations", 100_000)
                 _validate_sample_counts(samples, devs)
+                raw_population = cell(r, "population")
+                population = None if raw_population in (None, "") else _parse_count(raw_population, "population", 2_147_483_647)
             except ValueError as error:
                 log["invalid"].append({"row": n, "issue": str(error)})
                 continue
@@ -288,10 +299,14 @@ def import_sheet(s: Session, eng: Engagement, filename: str, data: bytes, *, kin
             if cell(r, "result") not in (None, "") and given is None:
                 log["invalid"].append({"row": n, "issue": f"unrecognised result '{cell(r, 'result')}'"})
                 continue
-            td = _parse_date(cell(r, "test_date")) or date.today()
+            raw_date = cell(r, "test_date")
+            td = date.today() if raw_date in (None, "") else _parse_date(raw_date)
+            if td is None:
+                log["invalid"].append({"row": n, "issue": "test date must be a valid date"})
+                continue
             for ec in targets[:1]:
                 tests.append((ec, {"test_date": td, "samples": samples, "deviations": devs, "result": given,
-                                   "population": int(float(cell(r, "population"))) if cell(r, "population") not in (None, "") else None,
+                                   "population": population,
                                    "procedure": str(cell(r, "procedure") or "")[:2000], "notes": str(cell(r, "notes") or "")[:2000],
                                    "owner": str(cell(r, "owner") or "")[:200]}))
         log["rows_used"] += 1
