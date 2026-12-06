@@ -521,3 +521,41 @@ Reproduced the import failure and the silently accepted date. All three focused 
 
 Merge after PR #11, then exercise the usual spreadsheet preview workflow.
 
+### Expose ambiguous control references in imported test logs
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+A framework reference can map to multiple RegDelta controls. A test import previously attached it to the first database row, which made preview, apply, and the demo test outcome depend on query order.
+
+#### Changes Made
+
+Choose the first matching RegDelta control code in sorted order and report the row number, choices, and selected control in the existing warnings list. A direct RegDelta control code still selects its exact target.
+
+#### Reasoning
+
+The current import contract records one test per source row. A stable documented default makes imports reproducible and warns reviewers when an explicit control code would be more precise.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/assurance.py` resolves and reports ambiguous framework references consistently.
+- `backend/tests/test_assurance_import_references.py` checks preview and apply with a shared framework reference and an explicit control.
+
+#### Technical Details
+
+The default sorts the actual control codes on each ambiguous test row. Gap-assessment references still apply through their existing mapping rules.
+
+#### Impact
+
+Repeated imports of the same ambiguous reference choose the same control, and the response gives users the information needed to identify or override the default.
+
+#### Verification
+
+The new ambiguity case, the import validation cases, all demo-pack assurance tests, and backend lint passed. The previous assertion for the CC1.4 demo row passed in the same test module.
+
+#### Remaining Issues / Next Steps
+
+Merge after the preceding import-validation PR. Review the warnings for broad framework references.
+

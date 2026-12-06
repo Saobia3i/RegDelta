@@ -190,7 +190,9 @@ def _header(rows: list[list[Any]]) -> tuple[int, dict[str, int]]:
     return best_i, best
 
 
-def _ref_index(s: Session, eng: Engagement) -> tuple[dict[str, list[EngagementControl]], dict[str, EngagementControl]]:
+def _ref_index(s: Session, eng: Engagement) -> tuple[
+    dict[str, list[EngagementControl]], dict[str, EngagementControl], dict[uuid.UUID, str]
+]:
     ecs = s.execute(select(EngagementControl, Control).join(Control, Control.id == EngagementControl.control_id)
                     .where(EngagementControl.engagement_id == eng.id)).all()
     by_code = {_norm(c.code): ec for ec, c in ecs}
@@ -204,7 +206,7 @@ def _ref_index(s: Session, eng: Engagement) -> tuple[dict[str, list[EngagementCo
             idx[_norm(ref)].append(by_cid[cid])
             if fw == "ISO27001" and ref.startswith("A."):
                 idx[_norm(ref[2:])].append(by_cid[cid])  # "5.15" written without the "A."
-    return idx, by_code
+    return idx, by_code, {ec.id: control.code for ec, control in ecs}
 
 
 def _parse_date(v: Any) -> date | None:
@@ -245,7 +247,7 @@ def import_sheet(s: Session, eng: Engagement, filename: str, data: bytes, *, kin
         log["errors"] = [f"Could not find a column for: {', '.join(missing or need)}. "
                          f"Expected headers like 'Standard Ref' and 'Compliance' (case and spacing don't matter)."]
         return log
-    idx, by_code = _ref_index(s, eng)
+    idx, by_code, codes_by_id = _ref_index(s, eng)
     seen: Counter = Counter()
     per_ec: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
     ec_obj: dict[uuid.UUID, EngagementControl] = {}
@@ -304,11 +306,18 @@ def import_sheet(s: Session, eng: Engagement, filename: str, data: bytes, *, kin
             if td is None:
                 log["invalid"].append({"row": n, "issue": "test date must be a valid date"})
                 continue
-            for ec in targets[:1]:
-                tests.append((ec, {"test_date": td, "samples": samples, "deviations": devs, "result": given,
-                                   "population": population,
-                                   "procedure": str(cell(r, "procedure") or "")[:2000], "notes": str(cell(r, "notes") or "")[:2000],
-                                   "owner": str(cell(r, "owner") or "")[:200]}))
+            target = min(targets, key=lambda ec: codes_by_id[ec.id])
+            target_codes = sorted({codes_by_id[ec.id] for ec in targets})
+            if len(target_codes) > 1:
+                log["warnings"].append(
+                    f"Row {n}: {ref} maps to {', '.join(target_codes)}. "
+                    f"This test uses {codes_by_id[target.id]}. Use a RegDelta control code to choose explicitly."
+                )
+            tests.append((target, {
+                "test_date": td, "samples": samples, "deviations": devs, "result": given, "population": population,
+                "procedure": str(cell(r, "procedure") or "")[:2000], "notes": str(cell(r, "notes") or "")[:2000],
+                "owner": str(cell(r, "owner") or "")[:200],
+            }))
         log["rows_used"] += 1
     rank = {"not": 3, "partially": 2, "fully": 1, "na": 0}
     ctl_of = {ec.id: s.get(Control, ec.control_id) for ec in list(ec_obj.values()) + [e for e, _ in tests]}
