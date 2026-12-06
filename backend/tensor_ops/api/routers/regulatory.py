@@ -93,8 +93,15 @@ def _normalized(value: str) -> str:
 def _exact_source_quote(quote: str, source: str) -> str | None:
     """Repair near-verbatim model quotes only by returning an exact page substring."""
     normalized_quote = _normalized(quote)
-    if normalized_quote and normalized_quote in _normalized(source):
-        return quote
+    if normalized_quote:
+        # A substring inside a source word can change its meaning (e.g. unauthorized).
+        pattern = re.escape(normalized_quote)
+        if re.match(r"\w", normalized_quote[0]):
+            pattern = r"(?<!\w)" + pattern
+        if re.match(r"\w", normalized_quote[-1]):
+            pattern += r"(?!\w)"
+        if re.search(pattern, _normalized(source)):
+            return quote
     token_pattern = re.compile(r"[^\W_]+|[^\w\s]", re.UNICODE)
     quote_tokens = [_normalized(m.group()).casefold() for m in token_pattern.finditer(normalized_quote)]
     source_matches = list(token_pattern.finditer(source))

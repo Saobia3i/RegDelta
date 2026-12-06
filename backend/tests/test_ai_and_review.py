@@ -115,12 +115,13 @@ def test_document_summary_fallback(
 
 
 @pytest.mark.parametrize(
-    ("repair_outcome", "summary_has_evidence"), [("invalid", True), ("unavailable", False), ("valid", False)]
+    ("repair_outcome", "summary_has_evidence"), [("invalid", True), ("unavailable", False), ("valid", False), ("partial_word", True)]
 )
 def test_document_summary_preserves_verified_items(api, monkeypatch, repair_outcome, summary_has_evidence):
     review_quote = f"Review access permissions every quarter. Reference {uuid.uuid4()}."
     revoke_quote = "Revoke access when employees leave."
-    fabricated_quote = "Revoke all access within 24 hours."
+    fabricated_quote = ("authorized access" if repair_outcome == "partial_word"
+                        else "Revoke all access within 24 hours.")
 
     def generate(request):
         if "summary" not in request.schema["properties"]:
@@ -150,7 +151,7 @@ def test_document_summary_preserves_verified_items(api, monkeypatch, repair_outc
     settings = replace(regulatory.get_settings(), ai_provider="gemini")
     monkeypatch.setattr(regulatory, "get_settings", lambda: settings)
     monkeypatch.setattr(regulatory, "get_provider", lambda: provider)
-    raw = make_pdf([review_quote, revoke_quote])
+    raw = make_pdf([review_quote, revoke_quote, "Disable unauthorized access."])
     response = api.ok(
         "lead", "POST", "/v1/regulatory/analyze-upload", data={"tenant_id": str(api.ids["acme"])},
         files={"file": ("source.pdf", raw, "application/pdf")},

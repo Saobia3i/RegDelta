@@ -486,3 +486,42 @@ The backend suite passed 94 tests with nine demo-pack tests collected separately
 
 Mixed verification and complete rejection were exercised with scripted model output because the live Gemini smoke run returned fully verified citations.
 
+### Reject citations that cut through source words
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The document verifier accepted part of a source word, including `authorized access` from `unauthorized access`. The user requested more backend regression tests and fixes.
+
+#### Changes Made
+
+Require word boundaries for normalized source matches. Add 27 cases spanning citation boundaries, upload extraction, and partial draft behavior.
+
+#### Reasoning
+
+Verify quotes against complete source words while preserving copy normalization, existing page checks, and the bounded quote repair path.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` checks quote boundaries.
+- `backend/tests/test_regulatory_verification.py` exercises source matching, malformed and valid uploads, byte and character limits, physical PDF pages, and partial verification.
+- `backend/tests/test_ai_and_review.py` verifies that the PDF summary endpoint retains supported items and flags a partial-word citation.
+
+#### Technical Details
+
+The normalized matching path adds Unicode-aware word checks at alphanumeric or underscore quote edges. The alignment path still compares token spans. A rejected citation can be repaired through the existing bounded check.
+
+#### Impact
+
+A quote cut from within a word cannot verify through substring matching. Separate, supported draft items remain visible.
+
+#### Verification
+
+Five boundary cases failed before the fix. All 130 backend tests passed against PostgreSQL with scripted or mock model providers. Ruff and `git diff --check` passed.
+
+#### Remaining Issues / Next Steps
+
+Live AI providers were outside the test run. This change builds on the item-level evidence behavior in the partial-citation PR.
+
