@@ -563,3 +563,41 @@ The seven API cases reproduced the old defect or its error-path behavior. All 63
 
 AI providers were simulated during regression testing.
 
+### Improve Bangla drafts in document summary and policy impact
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The model was asked for a concise Bangla summary without guidance on terminology or how to express obligations. A missing Bangla field could also discard a usable document draft.
+
+#### Changes Made
+
+Ask for short, natural Bangla as used in Bangladesh. Spell out common concepts in Bangla, preserve identifiers, numbers, timing and obligation strength, and keep evidence quotes in the source language. Replace unusable Bangla with an explicit notice when summary evidence is available.
+
+#### Reasoning
+
+Share language guidance across both workflows. Keep the existing evidence gate for the uploaded document and preserve the English summary and usable actions when only the Bangla output fails.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` updates the model prompts, bumps their stored versions, and adds a language check and localized notices.
+- `backend/tests/test_regulatory_bangla_summary.py` adds 15 API cases across both workflows.
+
+#### Technical Details
+
+The Bangla field passes a Bengali-script heuristic that counts letters, allowing common Latin acronyms. When the bilingual upload summary lacks verified citations, both fields remain withheld. A Bangla-only failure returns a notice and flags the upload draft for review. Policy impact shows a notice while preserving its findings.
+
+#### Impact
+
+Summary readers get clearer phrasing, with terms such as MFA explained and mandatory actions distinguished from optional ones. Wrong-language and missing Bangla are surfaced without forcing another model call.
+
+#### Verification
+
+A missing Bangla field originally caused HTTP 502 even when a separate action was supported. The focused tests and Ruff passed. A live Gemini 3.1 Flash-Lite upload on a synthetic policy returned clear Bangla with the 30-day deadline, separate mandatory and optional language, and three verified quotes. The standalone full run hit the existing ambiguous spreadsheet test tracked in PR #17.
+
+#### Remaining Issues / Next Steps
+
+The script check detects obvious language mismatches. Translation accuracy and quality still need Bangla-speaking review before client use.
+
