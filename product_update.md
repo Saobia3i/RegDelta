@@ -485,3 +485,41 @@ Reproduced the ignored timeout setting before the fix. Twelve focused Gemini and
 
 Measure latency on the deployed service before choosing a tighter timeout than the default.
 
+### Allow document failover after Gemini or Anthropic connection failures
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+Both SDK adapters reported transient connection failures as generic HTTP 502, so document-summary failover ended before the configured backup could run.
+
+#### Changes Made
+
+Classify Gemini network or remote protocol errors and Anthropic SDK connection errors as HTTP 503. Add ten tests for SDK error mapping and backup selection.
+
+#### Reasoning
+
+Use the same existing document fallback rules that handle provider timeouts and temporary outages.
+
+#### Files Affected
+
+- `backend/tensor_ops/ai/provider.py` classifies SDK transport failures.
+- `backend/tests/test_provider_connection_failover.py` covers both HTTPX transports, Anthropic errors, and verified draft results from the backup.
+
+#### Technical Details
+
+Gemini recognizes connection errors from both HTTPX libraries used in the dependency stack. Anthropic's timeout subclass is classified before the broader connection error. The existing retry bounds and timeout status remain in force.
+
+#### Impact
+
+A configured backup can supply AI Summary when either SDK loses its connection. Per-provider failure handling remains typed and no extra requests are sent by the adapters for these failures beyond their existing retry behavior.
+
+#### Verification
+
+Seven cases reproduced the missing classification or fallback first. All 42 focused tests and Ruff passed with PostgreSQL and stubbed SDK responses.
+
+#### Remaining Issues / Next Steps
+
+Live provider failover remains outside this regression run.
+
