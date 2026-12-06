@@ -74,6 +74,8 @@ class AnthropicProvider:
         except anthropic.APIError as e:
             if isinstance(e, anthropic.APITimeoutError):
                 raise ProviderError("Anthropic request timed out", status_code=504) from e
+            if isinstance(e, anthropic.APIConnectionError):
+                raise ProviderError("Anthropic connection failed", status_code=503) from e
             if isinstance(e, anthropic.APIStatusError) and e.status_code in (429, 500, 502, 503, 504, 529):
                 status = 429 if e.status_code == 429 else 503
                 raise ProviderError("Anthropic is temporarily unavailable", status_code=status) from e
@@ -219,9 +221,9 @@ class GeminiProvider:
         return schema
 
     def generate_structured(self, req: Request) -> AIResult:
+        import httpx
+        import httpx2
         from google.genai import errors, types
-        from httpx import TimeoutException as HttpxTimeout
-        from httpx2 import TimeoutException as Httpx2Timeout
 
         t0 = time.monotonic()
         config = types.GenerateContentConfig(
@@ -239,8 +241,10 @@ class GeminiProvider:
                     config=config,
                 )
                 break
-            except (HttpxTimeout, Httpx2Timeout) as e:
+            except (httpx.TimeoutException, httpx2.TimeoutException) as e:
                 raise ProviderError("Gemini request timed out.", status_code=504) from e
+            except (httpx.NetworkError, httpx2.NetworkError, httpx.RemoteProtocolError, httpx2.RemoteProtocolError) as e:
+                raise ProviderError("Gemini connection failed.", status_code=503) from e
             except errors.APIError as e:
                 status = e.code
                 if status in (429, 500, 502, 503) and attempt < 2:
