@@ -445,3 +445,41 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Schedule one retention sweep for each six-hour UTC slot
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+Workers chose sweep keys by their startup hour. A restart or another worker starting later could enqueue duplicate sweeps during the same six-hour period.
+
+#### Changes Made
+
+Use a shared UTC slot boundary in the retention sweep idempotency key and track that slot in the worker loop.
+
+#### Reasoning
+
+The queue can deduplicate across processes when they compute the same key.
+
+#### Files Affected
+
+- `backend/tensor_ops/jobs/worker.py` groups retention scheduling into six-hour UTC slots.
+- `backend/tests/test_retention_scheduling.py` exercises separate worker starts and the next slot.
+
+#### Technical Details
+
+The slot starts at 00:00, 06:00, 12:00, or 18:00 UTC. The first worker in the slot queues the sweep; subsequent workers reuse its durable idempotency key.
+
+#### Impact
+
+Restarts within the current slot do not create another sweep. A queued sweep from the old scheduling scheme can still run once after rollout.
+
+#### Verification
+
+Reproduced duplicate queued jobs from separate starts. Both the new scheduling test and the existing retention purge test passed.
+
+#### Remaining Issues / Next Steps
+
+Observe the first scheduled slots after the worker rollout.
+
