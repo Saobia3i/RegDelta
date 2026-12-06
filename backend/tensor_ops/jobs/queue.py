@@ -52,9 +52,11 @@ def enqueue(session: Session, kind: str, tenant_id: uuid.UUID | None, payload: d
     return job_id
 
 
-def claim(kinds: list[str] | None = None) -> uuid.UUID | None:
+def claim(kinds: list[str] | None = None, *, ignore_delay: bool = False) -> uuid.UUID | None:
     with admin_session() as s:
-        q = select(Job).where(Job.status == "queued", Job.run_after <= datetime.now(timezone.utc))
+        q = select(Job).where(Job.status == "queued")
+        if not ignore_delay:
+            q = q.where(Job.run_after <= datetime.now(timezone.utc))
         if kinds:
             q = q.where(Job.kind.in_(kinds))
         job = s.execute(q.order_by(Job.run_after).limit(1).with_for_update(skip_locked=True)).scalar_one_or_none()
@@ -111,12 +113,7 @@ def run_pending(max_jobs: int = 100, kinds: list[str] | None = None, ignore_dela
     """Synchronously drain the queue (used by tests, the demo seeder and the CLI)."""
     n = 0
     while n < max_jobs:
-        if ignore_delay:
-            with admin_session() as a:
-                for j in a.execute(select(Job).where(Job.status == "queued")).scalars():
-                    j.run_after = datetime.now(timezone.utc)
-                a.commit()
-        jid = claim(kinds)
+        jid = claim(kinds, ignore_delay=ignore_delay)
         if jid is None:
             break
         run_job(jid)

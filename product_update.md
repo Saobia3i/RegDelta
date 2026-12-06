@@ -445,3 +445,41 @@ Validated workflow YAML and setup shell syntax locally. GitHub Actions will exer
 
 Check the GitGuardian status on the updated pull request. GitGuardian may continue to report the old test fixture in earlier commits. The repository owner can confirm and resolve that incident in GitGuardian.
 
+### Preserve queued job schedules during manual drains
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The forced job drain reset the timestamps of every queued job, including job kinds it would never run and jobs beyond the requested batch size.
+
+#### Changes Made
+
+Move the optional delay override into the queue claim query.
+
+#### Reasoning
+
+A forced drain should bypass the delay only for jobs it actually leases.
+
+#### Files Affected
+
+- `backend/tensor_ops/jobs/queue.py` adds an opt-in claim override.
+- `backend/tests/test_job_scheduling.py` covers a targeted one-job drain and unaffected schedules.
+
+#### Technical Details
+
+The claim query still takes a row lock with skip-locked semantics and orders by the stored schedule. Ordinary worker claims still require a due time.
+
+#### Impact
+
+Delayed jobs retain their schedule even when a different job is manually drained.
+
+#### Verification
+
+Reproduced changed timestamps before the fix. Passed the new PostgreSQL-backed test and the existing ingestion retry test.
+
+#### Remaining Issues / Next Steps
+
+Deploy through the usual worker release process.
+
