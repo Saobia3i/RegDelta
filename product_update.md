@@ -677,3 +677,198 @@ The two limits previously invoked the scripted provider. All 12 budget and regul
 #### Remaining Issues / Next Steps
 
 The budget-only branch leaves presentation of the skip reason to the client.
+
+### Keep verified draft items when a citation fails
+
+- **Date** — 2026-12-05
+- **Status** — Implemented in the local checkout.
+
+#### Context
+
+The same accepted NIST PDF produced a summary in one run and no result in another. A single unverifiable AI citation previously withheld the entire draft, including any items supported by verified quotes.
+
+#### Changes Made
+
+The AI now links the English and Bangla summaries and each draft action to citation IDs. The backend checks those references independently. The UI keeps usable results visible, marks affected items **Needs review**, and omits unverified quotes. The entire draft is withheld when no cited evidence verifies.
+
+#### Reasoning
+
+The reviewer can see which items have evidence and which still need a check. Citation repair uses the existing budget and provider so a repair failure can preserve an already verified result.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` defines the updated summary and repair schemas, checks references, and records repair outcomes.
+- `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx` displays review flags and source page numbers for each item.
+- `backend/tests/test_ai_and_review.py` covers mixed results, repair outcomes, and withholding when all quotes fail.
+
+#### Technical Details
+
+The summary response keeps the existing fields and adds item-level evidence metadata. Both summaries are withheld when their shared references contain no verified evidence. A single optional repair can replace quotes only for failed citation IDs on their original pages. Existing verified quotes and draft wording are preserved during repair. The original and repair calls are included in available usage telemetry.
+
+#### Impact
+
+AI Summary can show a partial draft when at least one item has verified evidence. Reviewer judgment is still required when deciding whether the passage supports the recommendation.
+
+#### Verification
+
+Eight focused backend cases, Python lint, and the TypeScript/Vite production build passed. Restarted the local backend and uploaded the bundled NIST PDF through the frontend proxy. Comparison returned 106 sections and the live Gemini response returned both summaries with four verified quotes.
+
+The backend suite passed 94 tests with nine demo-pack tests collected separately. Eight demo-pack tests passed. The Type II spreadsheet import assertion failed when run with its module, and the same failure reproduced on the unmodified checkout.
+
+#### Remaining Issues / Next Steps
+
+Mixed verification and complete rejection were exercised with scripted model output because the live Gemini smoke run returned fully verified citations.
+
+### Reject citations that cut through source words
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The document verifier accepted part of a source word, including `authorized access` from `unauthorized access`. The user requested more backend regression tests and fixes.
+
+#### Changes Made
+
+Require word boundaries for normalized source matches. Add 27 cases spanning citation boundaries, upload extraction, and partial draft behavior.
+
+#### Reasoning
+
+Verify quotes against complete source words while preserving copy normalization, existing page checks, and the bounded quote repair path.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` checks quote boundaries.
+- `backend/tests/test_regulatory_verification.py` exercises source matching, malformed and valid uploads, byte and character limits, physical PDF pages, and partial verification.
+- `backend/tests/test_ai_and_review.py` verifies that the PDF summary endpoint retains supported items and flags a partial-word citation.
+
+#### Technical Details
+
+The normalized matching path adds Unicode-aware word checks at alphanumeric or underscore quote edges. The alignment path still compares token spans. A rejected citation can be repaired through the existing bounded check.
+
+#### Impact
+
+A quote cut from within a word cannot verify through substring matching. Separate, supported draft items remain visible.
+
+#### Verification
+
+Five boundary cases failed before the fix. All 130 backend tests passed against PostgreSQL with scripted or mock model providers. Ruff and `git diff --check` passed.
+
+#### Remaining Issues / Next Steps
+
+Live AI providers were outside the test run. This change builds on the item-level evidence behavior in the partial-citation PR.
+
+### Keep verified summaries when model actions are malformed
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+A single malformed action item caused the summary endpoint to return HTTP 502 even when other content had verified evidence.
+
+#### Changes Made
+
+Skip malformed action items, keep verified draft content, flag the overall draft for review, and report how many actions were omitted in result and audit metadata.
+
+#### Reasoning
+
+Evaluate draft actions individually while preserving the endpoint requirement that at least one cited quote verifies.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` preserves usable actions and summaries and records the omission count.
+- `backend/tests/test_regulatory_partial_actions.py` adds seven API scenarios and a unit test for citations attached only to omitted items.
+
+#### Technical Details
+
+Malformed action entries are skipped before their references are registered. A missing set of usable actions keeps the overall review flag set. The top-level action field still must be an array.
+
+#### Impact
+
+A response can return supported summaries with an empty action list. Existing per-item review metadata and rejection when all evidence fails remain in place.
+
+#### Verification
+
+The seven API cases reproduced the old defect or its error-path behavior. All 63 focused tests passed with PostgreSQL and scripted providers. The branch-only full run surfaced the existing ambiguous spreadsheet reference failure addressed in PR #17. Ruff and diff checks passed.
+
+#### Remaining Issues / Next Steps
+
+AI providers were simulated during regression testing.
+
+### Improve Bangla drafts in document summary and policy impact
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The model was asked for a concise Bangla summary without guidance on terminology or how to express obligations. A missing Bangla field could also discard a usable document draft.
+
+#### Changes Made
+
+Ask for short, natural Bangla as used in Bangladesh. Spell out common concepts in Bangla, preserve identifiers, numbers, timing and obligation strength, and keep evidence quotes in the source language. Replace unusable Bangla with an explicit notice when summary evidence is available.
+
+#### Reasoning
+
+Share language guidance across both workflows. Keep the existing evidence gate for the uploaded document and preserve the English summary and usable actions when only the Bangla output fails.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` updates the model prompts, bumps their stored versions, and adds a language check and localized notices.
+- `backend/tests/test_regulatory_bangla_summary.py` adds 15 API cases across both workflows.
+
+#### Technical Details
+
+The Bangla field passes a Bengali-script heuristic that counts letters, allowing common Latin acronyms. When the bilingual upload summary lacks verified citations, both fields remain withheld. A Bangla-only failure returns a notice and flags the upload draft for review. Policy impact shows a notice while preserving its findings.
+
+#### Impact
+
+Summary readers get clearer phrasing, with terms such as MFA explained and mandatory actions distinguished from optional ones. Wrong-language and missing Bangla are surfaced without forcing another model call.
+
+#### Verification
+
+A missing Bangla field originally caused HTTP 502 even when a separate action was supported. The focused tests and Ruff passed. A live Gemini 3.1 Flash-Lite upload on a synthetic policy returned clear Bangla with the 30-day deadline, separate mandatory and optional language, and three verified quotes. The standalone full run hit the existing ambiguous spreadsheet test tracked in PR #17.
+
+#### Remaining Issues / Next Steps
+
+The script check detects obvious language mismatches. Translation accuracy and quality still need Bangla-speaking review before client use.
+
+### Integrate the Ollama workbench with verified partial summaries and Bangla
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The Ollama workbench branch and the verified summary and Bangla branches changed the upload handler and workbench independently.
+
+#### Changes Made
+
+Keep the Ollama provider selection, comparison context, summary checker, profile drafting and persistent findings. Use item-level evidence, bounded repairs, and Bangla quality checks in the shared flow. Present the budget skip reason in the review workbench.
+
+#### Reasoning
+
+Resolve the overlap on a separate integration branch. Source evidence must survive independent verification before published draft text can use it.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` combines both model workflows and response contracts.
+- `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx` renders the evidence state alongside the workbench checker and existing output.
+- Existing backend tests from the citation and Bangla PRs are retained. The comparison-context test covers mixed evidence and withholding.
+
+#### Technical Details
+
+The workbench's draft amendment uses the summary evidence references. A missing summary cannot be repopulated by the deterministic metrics note. Quote totals include omitted model citations. The provider that returned the draft is recorded in the response. A blocked re-draft keeps rejection and shows a status message.
+
+#### Impact
+
+The Ollama workflow and its existing review features can be evaluated alongside the partial summary and Bangla improvements. The original review branches remain independent.
+
+#### Verification
+
+97 focused backend tests passed with PostgreSQL. TypeScript and a production build passed. API smoke tests covered a real NIST upload with 106 extracted sections, Gemini fallback with Ollama offline, and preservation of the rejection when budget blocks a re-draft.
+
+#### Remaining Issues / Next Steps
+
+Actual generation on an Ollama model needs a running Ollama installation and a chat model.
