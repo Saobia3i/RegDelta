@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -140,6 +141,8 @@ class OpenRouterProvider:
                 break
             except self._httpx.TimeoutException as e:
                 raise ProviderError("OpenRouter request timed out", status_code=504) from e
+            except (self._httpx.NetworkError, self._httpx.RemoteProtocolError) as e:
+                raise ProviderError("OpenRouter connection failed", status_code=503) from e
             except self._httpx.HTTPStatusError as e:
                 code = e.response.status_code
                 if code == 429 and attempt < 2:
@@ -161,32 +164,61 @@ class OpenRouterProvider:
         if last_exc is not None:
             raise ProviderError("OpenRouter rate limit reached. Wait briefly and retry; no analysis result was created.", status_code=429) from last_exc
 
-        choices = body.get("choices") or []
-        if not choices or not isinstance(choices[0], dict):
+        if not isinstance(body, dict):
+            raise ProviderError("OpenRouter returned an invalid response")
+        choices = body.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise ProviderError("OpenRouter response contained no completion")
         choice = choices[0]
         reason = choice.get("finish_reason")
         if reason in ("length", "content_filter"):
             raise ProviderError(f"OpenRouter completion stopped: {reason}")
-        message = choice.get("message") or {}
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            raise ProviderError("OpenRouter returned an invalid completion message")
         if message.get("refusal"):
             raise ProviderError("OpenRouter model refused the request")
         content = message.get("content")
         if isinstance(content, list):
-            content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+            parts = [part.get("text", "") for part in content if isinstance(part, dict)]
+            if any(not isinstance(part, str) for part in parts):
+                raise ProviderError("OpenRouter returned invalid completion text")
+            content = "".join(parts)
         if not isinstance(content, str) or not content:
             raise ProviderError("OpenRouter returned empty structured output")
         try:
             data = json.loads(content)
         except json.JSONDecodeError as e:
             raise ProviderError("OpenRouter returned non-JSON output") from e
-        usage = body.get("usage") or {}
-        reported_cost = usage.get("cost")
-        return AIResult(data=data, provider=self.name, model=body.get("model") or self.model,
-                        request_id=body.get("id"), input_tokens=int(usage.get("prompt_tokens", 0) or 0),
-                        output_tokens=int(usage.get("completion_tokens", 0) or 0),
-                        latency_ms=int((time.monotonic() - t0) * 1000), raw_text=content,
-                        reported_cost_usd=float(reported_cost) if reported_cost is not None else None)
+        if not isinstance(data, dict):
+            raise ProviderError("OpenRouter structured output must be a JSON object")
+        model, request_id = body.get("model"), body.get("id")
+        if any(value is not None and not isinstance(value, str) for value in (model, request_id)):
+            raise ProviderError("OpenRouter returned invalid completion metadata")
+
+        usage = body.get("usage")
+        if usage is None:
+            usage = {}
+        if not isinstance(usage, dict):
+            raise ProviderError("OpenRouter returned invalid usage metadata")
+        prompt_tokens, completion_tokens, reported_cost = usage.get("prompt_tokens"), usage.get("completion_tokens"), usage.get("cost")
+        try:
+            token_fields = (prompt_tokens, completion_tokens)
+            if any(value is not None and type(value) not in (int, str) for value in token_fields):
+                raise ValueError("invalid token count")
+            input_tokens, output_tokens = (int(value) if value is not None else 0 for value in token_fields)
+            if not all(0 <= value <= 2_147_483_647 for value in (input_tokens, output_tokens)):
+                raise ValueError("token count out of range")
+            if type(reported_cost) is bool:
+                raise ValueError("invalid cost")
+            cost = float(reported_cost) if reported_cost is not None else None
+            if cost is not None and (not math.isfinite(cost) or cost < 0):
+                raise ValueError("cost out of range")
+        except (OverflowError, TypeError, ValueError) as e:
+            raise ProviderError("OpenRouter returned invalid usage metadata") from e
+        return AIResult(data=data, provider=self.name, model=model or self.model, request_id=request_id,
+                        input_tokens=input_tokens, output_tokens=output_tokens,
+                        latency_ms=int((time.monotonic() - t0) * 1000), raw_text=content, reported_cost_usd=cost)
 
 
 class GeminiProvider:
