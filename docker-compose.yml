@@ -16,18 +16,25 @@ services:
     command: sh -c "alembic upgrade head && python -m RegDelta_ops.seed --demo"
     environment: &env
       RegDelta_ENV: local
-      RegDelta_DATABASE_URL: ${RegDelta_DATABASE_URL:-${DATABASE_URL:-postgresql+psycopg://RegDelta_app:devpass@db/RegDelta}}
-      RegDelta_ADMIN_DATABASE_URL: ${RegDelta_ADMIN_DATABASE_URL:-${DATABASE_URL_UNPOOLED:-${DATABASE_URL:-${RegDelta_DATABASE_URL:-postgresql+psycopg://RegDelta_owner:devpass@db/RegDelta}}}}
+      RegDelta_DATABASE_URL: ${RegDelta_DOCKER_DATABASE_URL:-postgresql+psycopg://regdelta_app:devpass@db/RegDelta}
+      RegDelta_ADMIN_DATABASE_URL: ${RegDelta_DOCKER_ADMIN_DATABASE_URL:-postgresql+psycopg://RegDelta_owner:devpass@db/RegDelta}
       RegDelta_STORAGE_DIR: /app/var/objects
-      RegDelta_SCANNER: clamav
+      RegDelta_SCANNER: ${RegDelta_DOCKER_SCANNER:-dev}
       RegDelta_CLAMD_HOST: clamav
       RegDelta_AI_PROVIDER: ${RegDelta_AI_PROVIDER:-${TENSOR_AI_PROVIDER:-mock}}
       RegDelta_ANTHROPIC_API_KEY: ${RegDelta_ANTHROPIC_API_KEY:-}
+      RegDelta_ANTHROPIC_MODEL: ${RegDelta_ANTHROPIC_MODEL:-claude-3-5-sonnet-latest}
       RegDelta_OPENROUTER_API_KEY: ${RegDelta_OPENROUTER_API_KEY:-${RegDelta_OPENROUTER_API:-${TENSOR_OPENROUTER_API:-${TENSOR_OPENROUTER_API_KEY:-}}}}
+      RegDelta_OPENROUTER_MODEL: ${RegDelta_OPENROUTER_MODEL:-}
       RegDelta_OPENROUTER_BASE_URL: ${RegDelta_OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       RegDelta_OPENROUTER_REFERER: ${RegDelta_OPENROUTER_REFERER:-}
       RegDelta_OPENROUTER_APP_TITLE: ${RegDelta_OPENROUTER_APP_TITLE:-RegDelta}
+      RegDelta_GEMINI_API_KEY: ${RegDelta_GEMINI_API_KEY:-${GEMINI_API_KEY:-}}
+      RegDelta_GEMINI_MODEL: ${RegDelta_GEMINI_MODEL:-gemini-3.5-flash-lite}
+      RegDelta_OLLAMA_BASE_URL: ${RegDelta_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      RegDelta_OLLAMA_MODEL: ${RegDelta_OLLAMA_MODEL:-}
       RegDelta_AI_MODEL: ${RegDelta_AI_MODEL:-${TENSOR_AI_MODEL:-}}
+      RegDelta_AI_FALLBACK_CHAIN: ${RegDelta_AI_FALLBACK_CHAIN:-}
     volumes: ["objects:/app/var/objects"]
     depends_on: { db: { condition: service_healthy } }
   api:
@@ -44,7 +51,7 @@ services:
     depends_on: { migrate: { condition: service_completed_successfully }, clamav: { condition: service_healthy } }
   worker-ai:
     build: .
-    command: python -m RegDelta_ops.jobs.worker --kinds ai_review_evidence,ai_answer_questionnaire_item,connector_sync
+    command: python -m RegDelta_ops.jobs.worker --kinds ai_review_evidence,ai_answer_questionnaire_item,connector_sync,regulatory_watch
     environment: *env
     volumes: ["objects:/app/var/objects"]
     depends_on: { migrate: { condition: service_completed_successfully } }

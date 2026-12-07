@@ -245,8 +245,10 @@ class GeminiProvider:
         if resp is None:
             raise ProviderError("Gemini did not return a response.")
         latency = int((time.monotonic() - t0) * 1000)
-        text = resp.text or ""
-        if not text.strip():
+        text = (resp.text or "").strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.I | re.S).strip()
+        if not text:
             raise ProviderError("Gemini returned empty output")
         try:
             data = json.loads(text)
@@ -354,6 +356,7 @@ class OllamaProvider:
             ],
             "format": req.schema,
             "stream": False,
+            "think": False,
             "options": {"num_predict": req.max_output_tokens},
         }
         try:
@@ -603,7 +606,7 @@ def describe_available_providers(s: Settings) -> dict[str, Any]:
             "label": "Google Gemini",
             "available": bool(s.gemini_api_key),
             "default_model": _model_for_provider(s, "gemini"),
-            "models": list(dict.fromkeys([_model_for_provider(s, "gemini"), "gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.1-flash-lite"])),
+            "models": list(dict.fromkeys([_model_for_provider(s, "gemini"), "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-pro"])),
             "local": False,
         },
         {
