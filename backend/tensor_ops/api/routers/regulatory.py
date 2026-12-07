@@ -1380,6 +1380,7 @@ def decide_regulatory_finding(
     finding.version += 1
 
     redrafted = False
+    redraft_skip_reason = None
     if body.decision == "approve":
         finding.review_state = "approved"
         audit.record(
@@ -1451,7 +1452,6 @@ def decide_regulatory_finding(
         settings = get_settings()
         if body.redraft_on_reject and settings.ai_provider != "mock":
             try:
-                provider = get_provider()
                 redraft_req = Request(
                     task_type="regulatory_draft_revision",
                     system=(
@@ -1470,6 +1470,8 @@ def decide_regulatory_finding(
                     schema=REDRAFT_SCHEMA,
                     max_output_tokens=1500,
                 )
+                _check_budget(s, finding.tenant_id, redraft_req)
+                provider = get_provider()
                 ai_res = _generate_with_failover(provider, redraft_req, settings)
                 if isinstance(ai_res.data, dict):
                     new_pol, _ = _sanitize_safe_language(str(ai_res.data.get("recommended_policy_change") or finding.draft_policy_update))
@@ -1507,8 +1509,14 @@ def decide_regulatory_finding(
                         provider=ai_res.provider,
                         model=ai_res.model,
                     )
+            except OverBudget:
+                redraft_skip_reason = "budget_exhausted"
             except ProviderError:
                 redrafted = False
 
     s.commit()
-    return {"finding": _serialize_finding(finding), "redrafted": redrafted}
+    return {
+        "finding": _serialize_finding(finding),
+        "redrafted": redrafted,
+        "redraft_skip_reason": redraft_skip_reason,
+    }

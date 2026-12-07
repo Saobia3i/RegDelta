@@ -642,6 +642,45 @@ User requested a root `change.log` citing all changes made and frontend screensh
 - Visually inspected both captured PNG screenshots (`01-login.png` and `02-regulatory-workbench.png`) to confirm clean layout and rendering.
 
 
+### Respect AI budgets when re-drafting rejected regulatory findings
+
+- **Date** — 2026-12-06
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+On the Ollama workflow branch, rejecting a finding with re-drafting enabled could invoke the model despite an exhausted budget.
+
+#### Changes Made
+
+Run the existing budget check before provider selection. Commit the human rejection, reviewer comment, and history if the model call is skipped. Return the machine-readable reason `budget_exhausted`.
+
+#### Reasoning
+
+The user decision and optional AI work have different outcomes. Apply the existing request estimate to re-drafting while treating budget exhaustion as a successful human decision.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` gates optional re-drafting and adds the skip reason.
+- `backend/tests/test_regulatory_redraft_budget.py` covers the per-job limit, tenant limit, and an allowed re-draft.
+
+#### Technical Details
+
+The budget check uses the finding's tenant and request estimate. A denial happens before provider selection and does not create an AI run. Existing successful re-drafts still record usage and return the finding to draft.
+
+#### Impact
+
+A reviewer can reject findings even when AI spending is blocked. The API exposes why a revised draft is absent.
+
+#### Verification
+
+The two limits previously invoked the scripted provider. All 12 budget and regulatory workflow tests passed with PostgreSQL after the fix, and Ruff and diff checks passed.
+
+#### Remaining Issues / Next Steps
+
+The budget-only branch leaves presentation of the skip reason to the client.
+
+
 ### Live Ollama Integration Check & Thinking-Mode Fix
 
 - **Date:** 2026-12-07
