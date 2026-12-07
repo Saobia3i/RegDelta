@@ -565,11 +565,73 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
 
 
+class TenantRegulatoryProfile(Timestamps, Base):
+    """Persistent client profile defaults per tenant workspace for Step 4 profile-aware drafting."""
+    __tablename__ = "tenant_regulatory_profiles"
+    __table_args__ = (UniqueConstraint("tenant_id"),)
+    id: Mapped[uuid.UUID] = pk()
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    industry: Mapped[str] = mapped_column(String(80), default="Financial Services / Banking")
+    policy_tone: Mapped[str] = mapped_column(String(60), default="formal_regulatory")
+    jurisdiction: Mapped[str] = mapped_column(String(120), default="NIST CSF 2.0")
+    preferred_language: Mapped[str] = mapped_column(String(40), default="bilingual_en_bn")
+
+
+class RegulatoryWatchSource(Timestamps, Base):
+    """Step 1: Watched regulatory source (folder, URL, or bundled pack) for SHA-256 version detection."""
+    __tablename__ = "regulatory_watch_sources"
+    id: Mapped[uuid.UUID] = pk()
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    name: Mapped[str] = mapped_column(String(200))
+    framework_code: Mapped[str] = mapped_column(String(60), default="NIST-CSF")
+    source_type: Mapped[str] = mapped_column(String(20), default="bundled")  # bundled | folder | url
+    source_uri: Mapped[str] = mapped_column(String(500), default="")
+    last_sha256: Mapped[str | None] = mapped_column(String(64))
+    last_version_label: Mapped[str | None] = mapped_column(String(120))
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_change_detected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(30), default="active")  # active | paused | error
+    last_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+
+class RegulatoryFinding(Timestamps, Base):
+    """Steps 3-6: Persistent regulatory change impact finding, draft, verification, and human approval state."""
+    __tablename__ = "regulatory_findings"
+    id: Mapped[uuid.UUID] = pk()
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    ai_run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ai_runs.id", ondelete="SET NULL"), index=True)
+    framework_name: Mapped[str] = mapped_column(String(200), default="NIST Cybersecurity Framework 1.1 → 2.0")
+    row_id: Mapped[str] = mapped_column(String(80), index=True)
+    old_id: Mapped[str | None] = mapped_column(String(60))
+    new_id: Mapped[str | None] = mapped_column(String(60))
+    change_type: Mapped[str] = mapped_column(String(40), default="changed")
+    impact_status: Mapped[str] = mapped_column(String(30), default="needs_human_review")
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    rationale: Mapped[str] = mapped_column(Text, default="")
+    regulation_quote: Mapped[str] = mapped_column(Text, default="")
+    policy_quote: Mapped[str] = mapped_column(Text, default="")
+    policy_quote_page: Mapped[int | None] = mapped_column(Integer)
+    verification_note: Mapped[str] = mapped_column(Text, default="")
+    draft_policy_update: Mapped[str] = mapped_column(Text, default="")
+    remediation_task: Mapped[str] = mapped_column(Text, default="")
+    bangla_summary: Mapped[str] = mapped_column(Text, default="")
+    client_profile: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    policy_label: Mapped[str] = mapped_column(String(240), default="")
+    is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
+    review_state: Mapped[str] = mapped_column(String(20), default="draft")  # draft | approved | edited | rejected
+    reviewer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewer_comment: Mapped[str] = mapped_column(Text, default="")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revision_count: Mapped[int] = mapped_column(Integer, default=0)
+    revision_history: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
 TENANT_TABLES = [
     "tenants", "memberships", "engagements", "engagement_controls", "evidence_requests", "evidence_items",
     "evidence_chunks", "evidence_control_links", "ai_runs", "ai_artifacts", "review_decisions",
     "remediation_tasks", "signoffs", "questionnaires", "questionnaire_items", "snapshots", "policies", "reports",
     "download_tokens", "connectors", "secret_records", "time_entries", "deletion_requests",
-    "control_tests", "audit_exceptions", "milestones",
+    "control_tests", "audit_exceptions", "milestones", "tenant_regulatory_profiles", "regulatory_watch_sources", "regulatory_findings",
 ]
 APPEND_ONLY_TABLES = ["audit_events", "signoffs", "review_decisions"]

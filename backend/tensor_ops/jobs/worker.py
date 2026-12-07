@@ -10,9 +10,12 @@ import signal
 import time
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import select
+
 from ..config import get_settings
 from ..db import admin_session
 from ..logging import configure_logging
+from ..models import RegulatoryWatchSource
 from . import handlers  # noqa: F401  (registers handlers)
 from .queue import claim, enqueue, run_job
 
@@ -36,13 +39,30 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _handle_stop)
     signal.signal(signal.SIGINT, _handle_stop)
     last_sweep = datetime.min.replace(tzinfo=timezone.utc)
+    last_watch = datetime.min.replace(tzinfo=timezone.utc)
     log.info("worker started", extra={"fields": {"kinds": kinds}})
     while not _stop:
-        if (kinds is None or "retention_sweep" in kinds) and datetime.now(timezone.utc) - last_sweep > timedelta(hours=6):
+        now = datetime.now(timezone.utc)
+        if (kinds is None or "retention_sweep" in kinds) and now - last_sweep > timedelta(hours=6):
             with admin_session() as s:
-                enqueue(s, "retention_sweep", None, {}, idempotency_key=f"sweep:{datetime.now(timezone.utc):%Y-%m-%dT%H}")
+                enqueue(s, "retention_sweep", None, {}, idempotency_key=f"sweep:{now:%Y-%m-%dT%H}")
                 s.commit()
-            last_sweep = datetime.now(timezone.utc)
+            last_sweep = now
+        if (kinds is None or "regulatory_watch" in kinds) and now - last_watch > timedelta(hours=6):
+            with admin_session() as s:
+                active_sources = s.execute(
+                    select(RegulatoryWatchSource).where(RegulatoryWatchSource.status == "active")
+                ).scalars().all()
+                for src in active_sources:
+                    enqueue(
+                        s,
+                        "regulatory_watch",
+                        src.tenant_id,
+                        {"source_id": str(src.id)},
+                        idempotency_key=f"regwatch:{src.id}:{now:%Y-%m-%dT%H}",
+                    )
+                s.commit()
+            last_watch = now
         jid = claim(kinds)
         if jid is None:
             time.sleep(a.poll)

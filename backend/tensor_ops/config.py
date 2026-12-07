@@ -71,14 +71,20 @@ class Settings:
     extract_memory_mb: int = 512
 
     # AI
-    ai_provider: str = "mock"  # mock | anthropic | openrouter | gemini
+    ai_provider: str = "mock"  # mock | anthropic | openrouter | gemini | ollama
     anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-3-5-sonnet-latest"
     openrouter_api_key: str | None = None
+    openrouter_model: str | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_referer: str | None = None
     openrouter_app_title: str = "RegDelta"
     gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.5-flash"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str | None = None
     ai_model: str = "gemini-3.1-flash-lite"
+    ai_fallback_chain: list[str] = field(default_factory=list)
     document_fallback_provider: str | None = None
     document_fallback_model: str | None = None
     ai_timeout_s: int = 120
@@ -87,6 +93,9 @@ class Settings:
     ai_tenant_daily_budget_usd: float = 20.0
     ai_price_in_per_mtok: float = 3.0
     ai_price_out_per_mtok: float = 15.0
+
+    # Regulatory watch (Step 1)
+    regulatory_watch_dir: str | None = None
 
     # Secrets
     secrets_key: str | None = None  # Fernet key for the dev/local secret store
@@ -108,8 +117,8 @@ class Settings:
         return self.env in ("local", "test")
 
     def validate(self) -> None:
-        if self.ai_provider not in ("mock", "anthropic", "openrouter", "gemini"):
-            raise ConfigError("RegDelta_AI_PROVIDER must be mock, anthropic, openrouter, or gemini")
+        if self.ai_provider not in ("mock", "anthropic", "openrouter", "gemini", "ollama"):
+            raise ConfigError("RegDelta_AI_PROVIDER must be mock, anthropic, openrouter, gemini, or ollama")
         if self.ai_provider == "anthropic" and not self.anthropic_api_key:
             raise ConfigError("RegDelta_ANTHROPIC_API_KEY is required for the anthropic provider")
         if self.ai_provider == "openrouter":
@@ -124,6 +133,7 @@ class Settings:
                 "anthropic": self.anthropic_api_key,
                 "gemini": self.gemini_api_key,
                 "openrouter": self.openrouter_api_key,
+                "ollama": True,
             }
             if self.ai_provider == "mock" or self.document_fallback_provider == self.ai_provider:
                 raise ConfigError("Document fallback requires two different live AI providers")
@@ -184,15 +194,22 @@ def get_settings() -> Settings:
         extract_timeout_s=_int("RegDelta_EXTRACT_TIMEOUT_S", 30),
         ai_provider=_env_first("RegDelta_AI_PROVIDER", "TENSOR_AI_PROVIDER", default="mock"),  # type: ignore[arg-type]
         anthropic_api_key=_env("RegDelta_ANTHROPIC_API_KEY") or _env("ANTHROPIC_API_KEY"),
+        anthropic_model=_env("RegDelta_ANTHROPIC_MODEL", Settings.anthropic_model),  # type: ignore[arg-type]
         openrouter_api_key=_env_first("RegDelta_OPENROUTER_API_KEY", "RegDelta_OPENROUTER_API",
                                       "TENSOR_OPENROUTER_API", "TENSOR_OPENROUTER_API_KEY", "OPENROUTER_API_KEY"),
+        openrouter_model=_env("RegDelta_OPENROUTER_MODEL"),
         openrouter_base_url=_env("RegDelta_OPENROUTER_BASE_URL", Settings.openrouter_base_url),  # type: ignore[arg-type]
         openrouter_referer=_env("RegDelta_OPENROUTER_REFERER"),
         openrouter_app_title=_env("RegDelta_OPENROUTER_APP_TITLE", "RegDelta"),  # type: ignore[arg-type]
         gemini_api_key=_env("RegDelta_GEMINI_API_KEY") or _env("GEMINI_API_KEY"),
+        gemini_model=_env("RegDelta_GEMINI_MODEL", Settings.gemini_model),  # type: ignore[arg-type]
+        ollama_base_url=_env("RegDelta_OLLAMA_BASE_URL", Settings.ollama_base_url),  # type: ignore[arg-type]
+        ollama_model=_env("RegDelta_OLLAMA_MODEL"),
         ai_model=_env_first("RegDelta_AI_MODEL", "TENSOR_AI_MODEL", default=Settings.ai_model),  # type: ignore[arg-type]
+        ai_fallback_chain=[p.strip().lower() for p in (_env("RegDelta_AI_FALLBACK_CHAIN", "") or "").split(",") if p.strip()],
         document_fallback_provider=_env("RegDelta_DOCUMENT_FALLBACK_PROVIDER"),
         document_fallback_model=_env("RegDelta_DOCUMENT_FALLBACK_MODEL"),
+        regulatory_watch_dir=_env("RegDelta_REGULATORY_WATCH_DIR"),
         ai_job_budget_usd=_float("RegDelta_AI_JOB_BUDGET_USD", 0.50),
         ai_tenant_daily_budget_usd=_float("RegDelta_AI_TENANT_DAILY_BUDGET_USD", 20.0),
         ai_price_in_per_mtok=_float("RegDelta_AI_PRICE_IN_PER_MTOK", 3.0),

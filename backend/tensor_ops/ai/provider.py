@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from ..config import Settings, get_settings
@@ -263,6 +263,135 @@ class GeminiProvider:
         )
 
 
+_OLLAMA_PREFERRED_MODELS = ("gemma4:12b", "qwen3.5:9b")
+_EMBEDDING_TOKENS = ("embed", "minilm", "bge-", "bge:", "e5-")
+
+
+def _is_embedding_model(model_name: str) -> bool:
+    low = model_name.lower()
+    return any(tok in low for tok in _EMBEDDING_TOKENS)
+
+
+def list_ollama_chat_models(base_url: str, timeout_s: float = 1.5) -> list[str]:
+    """Return available non-embedding chat models from Ollama /api/tags."""
+    import httpx
+
+    url = base_url.rstrip("/") + "/api/tags"
+    try:
+        resp = httpx.get(url, timeout=timeout_s)
+        resp.raise_for_status()
+        body = resp.json()
+    except (httpx.HTTPError, ValueError, OSError):
+        return []
+    raw_models = body.get("models") if isinstance(body, dict) else None
+    if not isinstance(raw_models, list):
+        return []
+    return [
+        m["name"]
+        for m in raw_models
+        if isinstance(m, dict)
+        and isinstance(m.get("name"), str)
+        and m["name"].strip()
+        and not _is_embedding_model(m["name"])
+    ]
+
+
+def probe_ollama_model(
+    base_url: str,
+    preferred_model: str | None = None,
+    timeout_s: float = 1.5,
+) -> str | None:
+    """Probe Ollama /api/tags and return a usable chat-capable local model, or None."""
+    chat_models = list_ollama_chat_models(base_url, timeout_s=timeout_s)
+    if not chat_models:
+        return None
+    if preferred_model:
+        wanted = preferred_model.strip()
+        for candidate in chat_models:
+            if candidate == wanted or candidate == f"{wanted}:latest":
+                return candidate
+        return None
+    for preferred in _OLLAMA_PREFERRED_MODELS:
+        for candidate in chat_models:
+            if candidate == preferred or candidate == f"{preferred}:latest":
+                return candidate
+    return chat_models[0]
+
+
+class OllamaProvider:
+    """Local Ollama inference via /api/chat with strict JSON schema format and optional cloud fallback."""
+    name = "ollama"
+
+    def __init__(
+        self,
+        s: Settings,
+        *,
+        resolved_model: str | None = None,
+        fallback: Provider | None = None,
+    ) -> None:
+        import httpx
+
+        self._httpx = httpx
+        self._base_url = s.ollama_base_url.rstrip("/")
+        self._url = self._base_url + "/api/chat"
+        self._timeout = s.ai_timeout_s
+        self._fallback = fallback
+        if resolved_model:
+            self.model = resolved_model
+        else:
+            probed = probe_ollama_model(self._base_url, s.ollama_model)
+            if not probed:
+                raise ProviderError("Ollama is unavailable or has no chat-capable models pulled.", status_code=503)
+            self.model = probed
+
+    def generate_structured(self, req: Request) -> AIResult:
+        t0 = time.monotonic()
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": req.system},
+                {"role": "user", "content": req.user},
+            ],
+            "format": req.schema,
+            "stream": False,
+            "options": {"num_predict": req.max_output_tokens},
+        }
+        try:
+            response = self._httpx.post(self._url, json=payload, timeout=self._timeout)
+            response.raise_for_status()
+            body = response.json()
+        except self._httpx.TimeoutException as e:
+            if self._fallback is not None:
+                return self._fallback.generate_structured(req)
+            raise ProviderError("Ollama request timed out", status_code=504) from e
+        except (self._httpx.HTTPError, OSError) as e:
+            if self._fallback is not None:
+                return self._fallback.generate_structured(req)
+            raise ProviderError("Ollama service is unavailable", status_code=503) from e
+        except ValueError as e:
+            raise ProviderError("Ollama returned an invalid response") from e
+
+        message = body.get("message") if isinstance(body, dict) else None
+        content = message.get("content") if isinstance(message, dict) else ""
+        if not isinstance(content, str) or not content.strip():
+            raise ProviderError("Ollama returned empty structured output")
+        try:
+            data = json.loads(content)
+        except json.JSONDecodeError as e:
+            raise ProviderError("Ollama returned non-JSON output") from e
+        return AIResult(
+            data=data,
+            provider=self.name,
+            model=body.get("model") or self.model,
+            request_id=None,
+            input_tokens=int(body.get("prompt_eval_count", 0) or 0),
+            output_tokens=int(body.get("eval_count", 0) or 0),
+            latency_ms=int((time.monotonic() - t0) * 1000),
+            raw_text=content,
+            reported_cost_usd=0.0,
+        )
+
+
 _INJECTION = re.compile(r"(ignore (all |any )?(previous|prior|above) instructions|disregard .{0,30}instructions|"
                         r"you are now|system prompt|approve (this|all)|export all)", re.I)
 _DATE = re.compile(r"\b(20\d\d-[01]\d-[0-3]\d)\b")
@@ -365,10 +494,170 @@ def set_provider_override(p: Provider | None) -> None:
     _override = p
 
 
-def get_provider(settings: Settings | None = None) -> Provider:
-    if _override is not None:
+class FallbackChainProvider:
+    """Try an ordered list of providers, failing over on transient availability/timeout/rate-limit errors."""
+
+    def __init__(self, providers: list[Provider]) -> None:
+        if not providers:
+            raise ProviderError("No AI providers available in fallback chain.", status_code=503)
+        self._providers = providers
+        self.name = providers[0].name
+        self.model = providers[0].model
+
+    def generate_structured(self, req: Request) -> AIResult:
+        last_error: ProviderError | None = None
+        for idx, candidate in enumerate(self._providers):
+            try:
+                return candidate.generate_structured(req)
+            except ProviderError as exc:
+                last_error = exc
+                # Do not swallow billing (402) or invalid credentials (401/403) unless another provider is queued
+                if exc.status_code == 402 or idx == len(self._providers) - 1:
+                    raise
+                if exc.status_code not in (429, 502, 503, 504):
+                    raise
+        assert last_error is not None
+        raise last_error
+
+
+def _model_for_provider(s: Settings, provider_name: str, *, explicit_model: str | None = None) -> str:
+    if explicit_model:
+        return explicit_model
+    if provider_name == "openrouter":
+        return s.openrouter_model or s.ai_model
+    if provider_name == "gemini":
+        return s.ai_model if s.ai_provider == "gemini" and s.ai_model else s.gemini_model
+    if provider_name == "anthropic":
+        return s.ai_model if s.ai_provider == "anthropic" and s.ai_model else s.anthropic_model
+    return s.ai_model
+
+
+def _build_single_cloud_provider(s: Settings, provider_name: str, *, explicit_model: str | None = None) -> Provider | None:
+    model = _model_for_provider(s, provider_name, explicit_model=explicit_model)
+    if provider_name == "openrouter" and s.openrouter_api_key and model:
+        return OpenRouterProvider(replace(s, ai_provider="openrouter", ai_model=model))
+    if provider_name == "gemini" and s.gemini_api_key and model:
+        return GeminiProvider(replace(s, ai_provider="gemini", ai_model=model))
+    if provider_name == "anthropic" and s.anthropic_api_key and model:
+        return AnthropicProvider(replace(s, ai_provider="anthropic", ai_model=model))
+    return None
+
+
+def resolve_cloud_fallbacks(s: Settings, *, exclude: set[str] | None = None) -> list[Provider]:
+    """Build an ordered list of configured cloud API fallback providers (openrouter, gemini, anthropic)."""
+    excluded = set(exclude or set())
+    ordered_specs: list[tuple[str, str | None]] = []
+    if s.document_fallback_provider in ("openrouter", "anthropic", "gemini") and s.document_fallback_model:
+        ordered_specs.append((s.document_fallback_provider, s.document_fallback_model))
+    for name in s.ai_fallback_chain:
+        if name in ("openrouter", "gemini", "anthropic"):
+            ordered_specs.append((name, None))
+    for default_name in ("openrouter", "gemini", "anthropic"):
+        ordered_specs.append((default_name, None))
+
+    providers: list[Provider] = []
+    seen: set[str] = set(excluded)
+    for name, explicit_model in ordered_specs:
+        if name in seen:
+            continue
+        built = _build_single_cloud_provider(s, name, explicit_model=explicit_model)
+        if built is not None:
+            providers.append(built)
+            seen.add(name)
+    return providers
+
+
+def _resolve_cloud_fallback(s: Settings) -> Provider | None:
+    """Build the configured cloud API fallback provider (or chain) when Ollama is unavailable."""
+    fallbacks = resolve_cloud_fallbacks(s, exclude={"ollama"})
+    if not fallbacks:
+        return None
+    if len(fallbacks) == 1:
+        return fallbacks[0]
+    return FallbackChainProvider(fallbacks)
+
+
+def describe_available_providers(s: Settings) -> dict[str, Any]:
+    """Summarize configured/reachable providers for UI selection without exposing credentials."""
+    ollama_models = list_ollama_chat_models(s.ollama_base_url, timeout_s=1.5)
+    probed_ollama = probe_ollama_model(s.ollama_base_url, s.ollama_model, timeout_s=1.5) if ollama_models else None
+    providers = [
+        {
+            "provider": "ollama",
+            "label": "Local Ollama",
+            "available": bool(ollama_models),
+            "default_model": probed_ollama or s.ollama_model or _OLLAMA_PREFERRED_MODELS[0],
+            "models": ollama_models,
+            "local": True,
+        },
+        {
+            "provider": "openrouter",
+            "label": "OpenRouter",
+            "available": bool(s.openrouter_api_key),
+            "default_model": _model_for_provider(s, "openrouter"),
+            "models": [m for m in (_model_for_provider(s, "openrouter"), "anthropic/claude-3.5-sonnet", "google/gemini-2.5-flash", "openai/gpt-4o-mini") if m],
+            "local": False,
+        },
+        {
+            "provider": "gemini",
+            "label": "Google Gemini",
+            "available": bool(s.gemini_api_key),
+            "default_model": _model_for_provider(s, "gemini"),
+            "models": list(dict.fromkeys([_model_for_provider(s, "gemini"), "gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.1-flash-lite"])),
+            "local": False,
+        },
+        {
+            "provider": "anthropic",
+            "label": "Anthropic Claude",
+            "available": bool(s.anthropic_api_key),
+            "default_model": _model_for_provider(s, "anthropic"),
+            "models": list(dict.fromkeys([_model_for_provider(s, "anthropic"), "claude-3-5-sonnet-latest", "claude-3-7-sonnet-latest"])),
+            "local": False,
+        },
+    ]
+    return {
+        "active_provider": s.ai_provider,
+        "active_model": probed_ollama if s.ai_provider == "ollama" and probed_ollama else s.ai_model,
+        "fallback_chain": [p.name for p in resolve_cloud_fallbacks(s, exclude={s.ai_provider})],
+        "providers": providers,
+    }
+
+
+def get_provider(
+    settings: Settings | None = None,
+    *,
+    provider_override: str | None = None,
+    model_override: str | None = None,
+) -> Provider:
+    if _override is not None and not provider_override:
         return _override
     s = settings if settings is not None else get_settings()
+    if provider_override and provider_override != "auto":
+        chosen = provider_override.strip().lower()
+        if chosen == "ollama":
+            probed = probe_ollama_model(s.ollama_base_url, model_override or s.ollama_model)
+            fallback = _resolve_cloud_fallback(s)
+            if probed is not None:
+                return OllamaProvider(s, resolved_model=probed, fallback=fallback)
+            if fallback is not None:
+                return fallback
+            raise ProviderError("Ollama is unavailable or has no matching chat model, and no cloud fallback is configured.", status_code=503)
+        built = _build_single_cloud_provider(s, chosen, explicit_model=model_override)
+        if built is None:
+            raise ProviderError(f"Provider '{chosen}' is not configured with API credentials.", status_code=503)
+        return built
+
+    if s.ai_provider == "ollama":
+        fallback = _resolve_cloud_fallback(s)
+        probed_model = probe_ollama_model(s.ollama_base_url, s.ollama_model)
+        if probed_model is not None:
+            return OllamaProvider(s, resolved_model=probed_model, fallback=fallback)
+        if fallback is not None:
+            return fallback
+        raise ProviderError(
+            "Ollama is not running or has no chat-capable local models, and no cloud API fallback is configured.",
+            status_code=503,
+        )
     if s.ai_provider == "anthropic":
         return AnthropicProvider(s)
     if s.ai_provider == "openrouter":
