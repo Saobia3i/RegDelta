@@ -640,3 +640,51 @@ User requested a root `change.log` citing all changes made and frontend screensh
 
 #### Verification
 - Visually inspected both captured PNG screenshots (`01-login.png` and `02-regulatory-workbench.png`) to confirm clean layout and rendering.
+
+
+### Live Ollama Integration Check & Thinking-Mode Fix
+
+- **Date:** 2026-12-07
+- **Status:** Verified live against local Ollama (`gemma4:12b` and `llama3.2:1b`).
+
+#### Context
+Live testing of `OllamaProvider` against the running local Ollama daemon (`http://localhost:11434`) revealed that thinking-capable models (`gemma4:12b`, `qwen3.5:9b`) spent token budget inside `message.thinking`, causing `message.content` to be truncated or empty (`ProviderError: Ollama returned empty structured output`).
+
+#### Changes Made
+- **`backend/tensor_ops/ai/provider.py`:** Added `"think": False` to `OllamaProvider.generate_structured()` `/api/chat` payload so thinking-capable local models emit structured JSON directly in `message.content` without exhausting `num_predict` on internal reasoning tokens.
+
+#### Verification
+- Live probe (`http://localhost:11434/api/tags`): `list_ollama_chat_models()` filtered out `nomic-embed-text:latest` and returned 19 chat models; `probe_ollama_model()` selected `gemma4:12b`.
+- Non-thinking model compatibility (`llama3.2:1b` with `think=False`): HTTP 200 valid JSON.
+- Live `OllamaProvider.generate_structured()` with `gemma4:12b`: **Passed** (`provider="ollama"`, `model="gemma4:12b"`, valid schema-constrained JSON, `input_tokens=31`, `output_tokens=37`, `cost=0.0`).
+- Unit tests (`pytest --noconftest` — 14 passed) and `ruff check tensor_ops/ai/provider.py` (0 errors): **Passed**.
+
+
+### Full Docker End-to-End Verification & Gemini / Compose Fixes
+
+- **Date:** 2026-12-07
+- **Status:** Verified end-to-end inside Docker (`db`, `migrate`, `api`) with live Gemini API (`gemini-3.5-flash`) and PostgreSQL 16.
+
+#### Context
+User added a Gemini API key to `.env` and requested verifying all features end-to-end using Docker.
+
+#### Issues Found & Fixed During Docker Testing
+1. **`docker-compose.yml` env & role alignment:**
+   - Fixed `RegDelta_DATABASE_URL` to use lowercase PostgreSQL role `regdelta_app` (matching `deploy/initdb.sql`) and `db` host instead of host `localhost` overrides.
+   - Added passthroughs for `RegDelta_GEMINI_API_KEY`, `RegDelta_GEMINI_MODEL`, `RegDelta_OLLAMA_BASE_URL` (`http://host.docker.internal:11434`), `RegDelta_OLLAMA_MODEL`, `RegDelta_AI_FALLBACK_CHAIN`, and `regulatory_watch` in `worker-ai`.
+2. **Gemini default model & `analyze-impact` JSON truncation (`config.py`, `ai/provider.py`, `api/routers/regulatory.py`):**
+   - Updated default `gemini_model` from deprecated `gemini-2.5-flash` (which returned HTTP 404) to `gemini-3.5-flash-lite` (`.env` override `gemini-3.5-flash` also verified).
+   - Updated `GeminiProvider.generate_structured()` to strip optional markdown code fences before `json.loads()`, and increased `analyze-impact` `max_output_tokens` from `5200` to `8192` so 12-candidate responses do not truncate mid-JSON.
+
+#### Verification (Docker Compose `db` + `migrate` + `api`)
+- **Migrations & Demo Seed:** `alembic upgrade head` (through `0004`) + `seed --demo` succeeded (`seed complete`).
+- **Auth & Tenant Scoping:** `/v1/dev/login` + `/v1/me` HTTP 200.
+- **AI Providers Catalog (`/v1/regulatory/ai-providers`):** Confirmed `gemini: (True, 'gemini-3.5-flash')` and fallback chain `['gemini']`.
+- **Step 1 Watch (`/v1/regulatory/watch-sources/check`):** HTTP 200, SHA-256 tracked.
+- **Client Profile (`/v1/regulatory/profile`):** `PUT` persisted `Bangladesh Bank ICT Guidelines`.
+- **Policies (`/v1/regulatory/policies`):** Returned `SAMPLE` policy (`is_sample=True`).
+- **Steps 4–5 Analyze Upload (`/v1/regulatory/analyze-upload`, Gemini):** HTTP 200 (`gemini-3.5-flash`, `quotes_verified=1.0`, `metrics_explained=True`, `has_bangla=True`, `3` draft actions).
+- **Ollama -> Gemini Fallback inside Docker:** `/v1/regulatory/analyze-upload` with `provider_override=ollama` automatically fell back to `gemini` (`gemini-3.5-flash`) with HTTP 200 when host Ollama was unreachable from the container.
+- **Steps 3–6 Analyze Impact + Persistent Decisions (`/v1/regulatory/analyze-impact` & `/decision`):** HTTP 200 (`12` mapped findings, `verify_rate=1.0`, `is_sample=True`), followed by `edit`, `approve`, and `reject` all returning HTTP 200 with persisted `approved` / `rejected` states.
+- **Upload Malware Scanner:** EICAR test upload rejected with HTTP 422 (`Eicar-Test-Signature FOUND (dev scanner)`).
+- **Ruff Lint:** `ruff check` passed with 0 errors.

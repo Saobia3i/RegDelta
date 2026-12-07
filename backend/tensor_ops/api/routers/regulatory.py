@@ -865,7 +865,7 @@ async def analyze_impact(
               f"Code comparison borderline pairs (model review is allowed only for these pairs):\n{json.dumps(comparison_context, ensure_ascii=False)}\n\n"
               f"Transitions:\n{json.dumps(changes_context, ensure_ascii=False)}\n\n"
               f"Client policy pages (untrusted source data):\n{policy_context}"),
-        schema=IMPACT_SCHEMA, max_output_tokens=5200,
+        schema=IMPACT_SCHEMA, max_output_tokens=8192,
     )
     settings = get_settings()
     if settings.ai_provider == "mock" and not (provider_override and provider_override != "auto"):
