@@ -721,3 +721,57 @@ All existing pages (Login, Dashboard, Regulatory changes, and legacy Console rou
 #### Remaining Issues / Next Steps
 - Note: `frontend/public/regdelta-logo.png` has an opaque black background, so on the light-theme Login page it renders as a dark rectangle; address in the Login/Shell task by placing it on a `#0A0A0D` surface or using a transparent asset per `design.md` §6.
 - Decide whether `scripts/build-nist-regulatory-data.cjs` should be decoupled from `npm run build` if `xlsx` is to be removed from `devDependencies`.
+
+### Design System Component Library (`src/components/`) & Dev-Only `#/design` Showcase
+
+- Date: 2026-12-14
+- Status: Complete
+
+#### Context
+To standardize the RegDelta web console on `design.md` section 4 without external icon dependencies, we needed a typed, accessible component library in `frontend/src/components/`, backwards-compatible re-exports in `frontend/src/ui.tsx`, and a dev-only showcase route (`#/design`) excluded from production builds.
+
+#### Changes Made
+- Removed `lucide-react` from `frontend/package.json` and `frontend/package-lock.json`; created `frontend/src/components/icons.tsx` with inline Lucide-style outline SVG icons.
+- Created `frontend/src/components/` modules and `components.css` (zero hex values, strictly `tokens.css`):
+  - `Button.tsx`: `Button` (`primary`, `secondary`, `ghost`, `danger`; `sm`/`md`/`lg` 32/40/48px; loading spinner) and `IconButton` (40×40px touch target, required `aria-label`).
+  - `Form.tsx`: `Field` (label, help, error with icon), `Input`, `Select`, `Textarea`, `Checkbox`, `Switch` (`role="switch"`, `aria-checked`, `aria-label`).
+  - `FileDrop.tsx`: click, drag-and-drop, keyboard Enter/Space, file type/size validation, progress bar.
+  - `Card.tsx`: `Card`, `StatTile` (128px KPI tile), `PageHeader`.
+  - `Chips.tsx`: `StatusChip` (four safe statuses with icon + label), `ChangeTypeChip` (seven types), `ActorTag` (`ai`, `code`, `verifier`, `human`), `Badge` (`DRAFT`, `SAMPLE`, `MOCK`).
+  - `Tabs.tsx`: `Tabs` with `role="tablist"`/`role="tab"`, `aria-selected`, and Left/Right/Home/End arrow-key navigation.
+  - `DataTable.tsx`: generic `DataTable<T>` with sortable columns (`aria-sort`), sticky header, keyboard row activation, and loading/empty/error slots.
+  - `FilterBar.tsx`: `FilterBar` and `Pagination`.
+  - `Overlay.tsx`: `Dialog` and `Drawer` (focus trap, Escape close, focus restoration to trigger) and `Toast`.
+  - `States.tsx`: `Skeleton`, `EmptyState`, `ErrorState` (with Retry), `Banner` (`info`, `warning`, `unsupported`).
+  - `Evidence.tsx`: `QuoteBlock` (location + verifier outcome with icon + text), `WordDiff` (`equal`/`insert`/`delete`/`replace`), `CodeText` (mono + copy button), `ChartCard` (title, summary, "View as table" toggle, sample-size note).
+- Updated `frontend/src/ui.tsx` so `Stat` and `Tabs` wrap `StatTile` and `Tabs` from `src/components/`, keeping existing pages compatible.
+- Created `frontend/src/pages/DesignSystemShowcase.tsx` and mounted `#/design` in `frontend/src/main.tsx` strictly behind `import.meta.env.DEV` lazy loading.
+
+#### Reasoning
+Inline SVG icons remove external icon-library bundle weight and guarantee consistent 2px outline strokes. Gating `#/design` with `import.meta.env.DEV` allows Vite dead-code elimination to strip the showcase from `frontend/dist/`.
+
+#### Files Affected
+- `frontend/package.json`, `frontend/package-lock.json` — removed `lucide-react`.
+- `frontend/src/components/*` — created component library, inline SVG icons, and token-only `components.css`.
+- `frontend/src/ui.tsx` — wrapped `Stat` and `Tabs` with new components.
+- `frontend/src/pages/DesignSystemShowcase.tsx` — dev-only component showcase.
+- `frontend/src/main.tsx` — added dev-only `#/design` route.
+
+#### Technical Details
+- TypeScript `strict` mode (`noUnusedLocals`, `noUnusedParameters`) with zero new `any` types.
+- `components.css` contains 0 hex literals (`Select-String` verified).
+
+#### Impact
+Provides reusable, accessible, keyboard-operable primitives for upgrading the navigation shell, Login, and the Regulatory Change Intelligence Workbench in subsequent tasks.
+
+#### Verification
+- `npm run build` in `frontend/`: passed (`tsc --noEmit` + Vite production build, 648 modules).
+- Verified `DesignSystemShowcase` is absent from `frontend/dist/` (`PROD_BUNDLE_HITS: 0`).
+- Headless Chrome check on `http://127.0.0.1:5173/#/design`:
+  - 46 focusable elements, 0 unlabelled inputs, 0 positive `tabIndex`, 0 runtime errors.
+  - Dialog focus trap (`DIALOG_FOCUS_TRAP: true`) and Escape focus return (`RETURNED: true`) verified.
+  - Bangla sample (`lang="bn"`) rendered in `"Noto Sans Bengali", "Hind Siliguri", sans-serif` at `16px` / `28px` (`1.75×`).
+  - Dark and light theme screenshots inspected (`design-dark.png`, `design-light.png`).
+
+#### Remaining Issues / Next Steps
+- Migrate `RegulatoryDocumentAnalyzer.tsx`, `main.tsx` navigation, and `Login.tsx` onto `src/components/` in the next tasks.

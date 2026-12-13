@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from "react";
+import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { api, getTheme, hasToken, setTheme, setToken } from "./api";
@@ -14,6 +14,10 @@ import QuestionnairePage from "./pages/Questionnaire";
 import Library from "./pages/Library";
 import ExecutiveReport from "./pages/Report";
 import RegulatoryChanges from "./pages/RegulatoryChanges";
+
+const DesignSystemShowcase = import.meta.env.DEV
+  ? lazy(() => import("./pages/DesignSystemShowcase"))
+  : null;
 
 const saved = getTheme();
 if (saved) document.documentElement.dataset.theme = saved;
@@ -64,6 +68,14 @@ function Routes({ me }: { me: Me }) {
     case "questionnaires": return <QuestionnairePage id={b} />;
     case "library": return <Library />;
     case "report": return <ExecutiveReport id={b} />;
+    case "design":
+      return import.meta.env.DEV && DesignSystemShowcase ? (
+        <Suspense fallback={<p className="muted">Loading design showcase…</p>}>
+          <DesignSystemShowcase />
+        </Suspense>
+      ) : (
+        <p>Not found.</p>
+      );
     default: return <p>Not found.</p>;
   }
 }
