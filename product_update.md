@@ -921,3 +921,40 @@ Charts now stay on design.md colours in both themes, and a future token change u
 
 #### Remaining Issues / Next Steps
 - `RegulatoryImpactCharts.tsx` still renders a hard-coded `IMPACT DASHBOARD` kicker and the section heading uses an all-caps string; the page-upgrade task should move it onto the shared page header components.
+
+### Document Missing Design Tokens in `design.md`
+
+- Date: 2026-12-14
+- Status: Complete
+
+#### Context
+`frontend/src/styles/tokens.css` had begun using tokens that `design.md` never defined: `--on-brand`, the four `--actor-*` tokens, `--shadow-0`, and softer light-theme shadow overrides. Rule 9 requires the token to be added to `design.md` first. The component and shell tasks had already shipped against these values, so the documentation had to catch up without changing the rendered design.
+
+#### Changes Made
+- Section 2.1 brand table: added the `--on-brand` row and its usage rule (text/icons on primary actions only).
+- Section 2.3 light theme: added the light-theme `--shadow-1`, `--shadow-2` and `--shadow-3` values already implemented in `tokens.css`.
+- Section 2.5 actors: added a `Token` column with `--actor-ai`, `--actor-code`, `--actor-verifier` and `--actor-human`, plus a note that actor colours keep one meaning each and are not reused as status colours.
+- Section 3 elevation: noted the light-theme shadow overrides and that chart series read colours from tokens.
+- Section 9 token block: added `--on-brand`, `--shadow-0`, the four actor tokens and the three light-theme shadow overrides.
+- Section 10 checklist: added "Charts read colours and fonts from CSS tokens; no hex value lives outside `tokens.css`".
+- Removed the stray trailing space on the section 1 heading that was already in the working tree.
+
+#### Reasoning
+`design.md` is the source of truth; leaving implemented tokens undocumented makes the next screen or chart likely to invent a value. Recording the light-theme shadows matters because the same token name resolves to a different value per theme, which is easy to miss when reviewing a dark screenshot only. No values were changed, so no visual regression was introduced.
+
+#### Files Affected
+- `design.md` - sections 2.1, 2.3, 2.5, 3, 9 and 10.
+- `product_update.md` - this entry.
+
+#### Technical Details
+- `tokens.css` also keeps legacy compatibility aliases (`--bg-2`, `--line`, `--soft`, `--ink`, `--muted`, `--accent`, `--ok`, `--warn`, `--surface-solid`, `--radius`, `--mono`, `--shadow`). They are implementation shims for unmigrated pages and are intentionally not part of the public token set in section 9.
+
+#### Impact
+Documentation now matches the shipped token set, and future charts and pages can rely on `--on-brand`, actor and elevation tokens without adding new values. No runtime behaviour changed.
+
+#### Verification
+- Compared every custom property in `frontend/src/styles/tokens.css` against `design.md` sections 2 and 9; the only undocumented names left are the intentional legacy aliases listed above.
+- `npm run build` in `frontend/`: passed.
+
+#### Remaining Issues / Next Steps
+- Remove the legacy alias block from `tokens.css` once the remaining legacy pages are migrated off the old class names.

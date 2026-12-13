@@ -8,7 +8,7 @@ One rule above all: **every component uses the tokens below. No new colour, size
 
 ---
 
-## 1. Typography
+## 1. Typography 
 
 ### 1.1 Font families
 
@@ -82,6 +82,7 @@ Nothing on screen goes below 15 px at 1080p.
 | `--brand-red-hover` | `#C50F16` | Primary button hover |
 | `--brand-red-text` | `#FF3A43` | Red text on dark backgrounds (meets contrast) |
 | `--brand-red-soft` | `rgba(227,20,28,0.12)` | Selected rows, active nav background |
+| `--on-brand` | `#FFFFFF` | Text and icons on `--brand-red` primary actions only |
 | `--crossorigin-green` | `#2FE06C` | Team branding only (credits, team slide) |
 
 Red is an **accent**, not a background. At most one red primary action per view.
@@ -115,6 +116,14 @@ Red is an **accent**, not a background. At most one red primary action per view.
 | `--text-subtle` | `#8C8C98` |
 | `--brand-red-text` | `#C50F16` |
 
+Shadows in the light theme are softer than the dark-theme values in section 3:
+
+| Token | Light value |
+|---|---|
+| `--shadow-1` | `0 1px 2px rgba(17,17,22,.06), 0 4px 12px rgba(17,17,22,.05)` |
+| `--shadow-2` | `0 8px 30px rgba(17,17,22,.12)` |
+| `--shadow-3` | `0 20px 60px rgba(17,17,22,.18)` |
+
 ### 2.4 Semantic: evidence statuses (fixed meaning, never reused for anything else)
 
 | Status | Token | Hex (dark / light) | Icon |
@@ -128,12 +137,14 @@ Red is an **accent**, not a background. At most one red primary action per view.
 
 ### 2.5 Semantic: who did the work (pipeline, logs, review screen)
 
-| Actor | Hex |
-|---|---|
-| AI model | `#5B9BFF` |
-| Plain code | `#9A9AA6` |
-| Code-only verifier | `#2FE06C` |
-| Human decision | `#FF8D42` |
+| Actor | Token | Hex |
+|---|---|---|
+| AI model | `--actor-ai` | `#5B9BFF` |
+| Plain code | `--actor-code` | `#9A9AA6` |
+| Code-only verifier | `--actor-verifier` | `#2FE06C` |
+| Human decision | `--actor-human` | `#FF8D42` |
+
+Actor colours keep one meaning each and are not reused as status colours. In the light theme they stay unchanged because they appear as tags, bars and labels with their own text, never as the only signal.
 
 ### 2.6 Feedback
 
@@ -179,6 +190,8 @@ Status and feedback colours always come with an **icon or text label**; never re
 | `--shadow-1` | `0 1px 2px rgba(0,0,0,.30), 0 4px 12px rgba(0,0,0,.20)` | Cards |
 | `--shadow-2` | `0 8px 30px rgba(0,0,0,.45)` | Dropdowns, popovers |
 | `--shadow-3` | `0 20px 60px rgba(0,0,0,.55)` | Dialogs |
+
+The light theme replaces all three shadows with softer values; see section 2.3. Chart series use these same colours via tokens, never hard-coded values.
 
 **Borders:** always 1 px `--border`. Focused or selected: 1 px `--border-strong` plus a ring (see 4.9).
 
@@ -383,6 +396,7 @@ No bouncing and no decorative animation. Respect `prefers-reduced-motion`.
   /* brand */
   --brand-red: #E3141C; --brand-red-hover: #C50F16; --brand-red-text: #FF3A43;
   --brand-red-soft: rgba(227, 20, 28, .12); --crossorigin-green: #2FE06C;
+  --on-brand: #FFFFFF;
 
   /* neutrals (dark) */
   --bg: #0A0A0D; --surface-1: #121217; --surface-2: #1A1A21; --surface-3: #24242D;
@@ -393,10 +407,14 @@ No bouncing and no decorative animation. Respect `prefers-reduced-motion`.
   --status-found: #2FE06C; --status-missing: #F6B73C; --status-conflict: #FF4D55; --status-review: #B9A0FF;
   --success: #2FE06C; --warning: #F6B73C; --danger: #FF4D55; --info: #5B9BFF;
 
+  /* actors (section 2.5) */
+  --actor-ai: #5B9BFF; --actor-code: #9A9AA6; --actor-verifier: #2FE06C; --actor-human: #FF8D42;
+
   /* spacing, radius, elevation */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
   --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
   --radius-sm: 6px; --radius-md: 10px; --radius-lg: 16px; --radius-full: 999px;
+  --shadow-0: none;
   --shadow-1: 0 1px 2px rgba(0,0,0,.30), 0 4px 12px rgba(0,0,0,.20);
   --shadow-2: 0 8px 30px rgba(0,0,0,.45);
   --shadow-3: 0 20px 60px rgba(0,0,0,.55);
@@ -412,6 +430,9 @@ No bouncing and no decorative animation. Respect `prefers-reduced-motion`.
   --text: #111116; --text-muted: #5C5C68; --text-subtle: #8C8C98;
   --brand-red-text: #C50F16;
   --status-found: #15803D; --status-missing: #B45309; --status-conflict: #B91C1C; --status-review: #6D28D9;
+  --shadow-1: 0 1px 2px rgba(17,17,22,.06), 0 4px 12px rgba(17,17,22,.05);
+  --shadow-2: 0 8px 30px rgba(17,17,22,.12);
+  --shadow-3: 0 20px 60px rgba(17,17,22,.18);
 }
 
 [lang="bn"] { font-family: var(--font-bn); line-height: 1.75; }
@@ -430,3 +451,4 @@ No bouncing and no decorative animation. Respect `prefers-reduced-motion`.
 - [ ] Every AI text has a DRAFT label; all sample data has a SAMPLE label
 - [ ] Every quote shows its location; nothing says "Compliant"
 - [ ] Bangla text uses Noto Sans Bengali at line-height 1.75 and is checked by a Bangla speaker
+- [ ] Charts read colours and fonts from CSS tokens; no hex value lives outside `tokens.css`
