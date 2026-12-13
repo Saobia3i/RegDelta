@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as echarts from "echarts/core";
 import { BarChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { EChartsOption } from "echarts";
+import { useChartPalette } from "../chartTokens";
 
 echarts.use([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
@@ -23,34 +24,16 @@ function Chart({ option, label }: { option: EChartsOption; label: string }) {
   return <div ref={element} className="rd-echart" role="img" aria-label={label} />;
 }
 
-function usePalette() {
-  const [, refresh] = useState(0);
-  useEffect(() => {
-    const observer = new MutationObserver(() => refresh((value) => value + 1));
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const media = matchMedia("(prefers-color-scheme: light)");
-    const onMediaChange = () => refresh((value) => value + 1);
-    media.addEventListener("change", onMediaChange);
-    return () => { observer.disconnect(); media.removeEventListener("change", onMediaChange); };
-  }, []);
-  return useMemo(() => {
-    const style = getComputedStyle(document.documentElement);
-    const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
-    return { ink: token("--ink", "#f4f4f6"), muted: token("--muted", "#a3a8b5"), line: token("--line", "#2c2c36"),
-      accent: token("--accent", "#e3141c"), green: token("--ok", "#2fe06c"), blue: token("--info", "#5b9bff") };
-  }, [document.documentElement.dataset.theme, matchMedia("(prefers-color-scheme: light)").matches]);
-}
-
 export default function RegulatoryAnalyticsCharts({ citations, actions, inputTokens, outputTokens }: {
   citations: Citation[]; actions: Action[]; inputTokens: number; outputTokens: number;
 }) {
-  const palette = usePalette();
+  const palette = useChartPalette();
   const base = useMemo(() => ({
     animationDuration: 350,
-    textStyle: { fontFamily: "Inter, Segoe UI, sans-serif", color: palette.muted },
+    textStyle: { fontFamily: palette.font, color: palette.muted },
     tooltip: { trigger: "axis" as const, axisPointer: { type: "shadow" as const }, confine: true,
-      backgroundColor: getComputedStyle(document.documentElement).getPropertyValue("--surface-solid").trim() || "#16181f",
-      borderColor: palette.line, textStyle: { color: palette.ink } },
+      backgroundColor: palette.surface,
+      borderColor: palette.line, textStyle: { color: palette.text } },
     grid: { left: 18, right: 20, top: 24, bottom: 28, containLabel: true },
   }), [palette]);
   const citationOption = useMemo<EChartsOption>(() => {
@@ -74,18 +57,18 @@ export default function RegulatoryAnalyticsCharts({ citations, actions, inputTok
       xAxis: { type: "value", minInterval: 1, axisLabel: { color: palette.muted }, splitLine: { lineStyle: { color: palette.line } } },
       yAxis: { type: "category", data: rows.map(([owner]) => owner), axisTick: { show: false }, axisLine: { show: false }, axisLabel: { width: 150, overflow: "truncate", color: palette.muted } },
       series: [{ name: "Draft actions", type: "bar", data: rows.map(([, count]) => count), barMaxWidth: 24,
-        itemStyle: { color: palette.green, borderRadius: [0, 5, 5, 0] }, label: { show: true, position: "right", color: palette.ink } }] };
+        itemStyle: { color: palette.success, borderRadius: [0, 5, 5, 0] }, label: { show: true, position: "right", color: palette.text } }] };
   }, [actions, base, palette]);
 
   const tokenOption = useMemo<EChartsOption>(() => ({ ...base,
     xAxis: { type: "category", data: ["Input tokens", "Output tokens"], axisTick: { show: false }, axisLabel: { color: palette.muted }, axisLine: { lineStyle: { color: palette.line } } },
     yAxis: { type: "value", minInterval: 1, axisLabel: { color: palette.muted }, splitLine: { lineStyle: { color: palette.line } } },
     series: [{ name: "Tokens", type: "bar", data: [inputTokens, outputTokens], barMaxWidth: 48,
-        itemStyle: { color: palette.blue, borderRadius: [5, 5, 0, 0] }, label: { show: true, position: "top", color: palette.ink, formatter: (params: { value?: unknown }) => Number(params.value ?? 0).toLocaleString() } }],
+        itemStyle: { color: palette.info, borderRadius: [5, 5, 0, 0] }, label: { show: true, position: "top", color: palette.text, formatter: (params: { value?: unknown }) => Number(params.value ?? 0).toLocaleString() } }],
   }), [base, inputTokens, outputTokens, palette]);
 
   return <section className="rd-analytics" aria-label="Document analysis dashboard">
-    <div className="rd-dashboard-heading"><div><span className="rd-kicker">RUN ANALYTICS</span><h2>Analysis dashboard</h2></div><span>Charts use this AI run’s returned data</span></div>
+    <div className="rd-dashboard-heading"><div><span className="rd-kicker">RUN ANALYTICS</span><h2>Analysis dashboard</h2></div><span>Charts use this AI runâ€™s returned data</span></div>
     <div className="rd-chart-grid">
       <article className="rd-chart-card"><div><b>Citations by PDF page</b><small>Verified quotations returned by the active provider</small></div><Chart option={citationOption} label="Verified source citations grouped by PDF page" /></article>
       <article className="rd-chart-card"><div><b>Draft actions by suggested owner</b><small>Owner suggestions generated for this run</small></div><Chart option={ownerOption} label="AI draft actions grouped by suggested owner" /></article>

@@ -881,3 +881,43 @@ Navigation now differs correctly for staff, client and auditor sessions, and the
 - `#/review`, `#/actions`, `#/evaluation` and `#/settings` are permission-gated placeholders; only `#/regulatory` mounts the live workbench.
 - `frontend/src/pages/RegulatoryImpactCharts.tsx` and `RegulatoryAnalyticsCharts.tsx` still had hard-coded chart fallbacks when this entry was written; a follow-up frontend task replaces them with design tokens.
 - `xlsx` stays in `devDependencies` because the NIST data build script requires it.
+
+### Chart Colours Sourced from Design Tokens
+
+- Date: 2026-12-14
+- Status: Complete
+
+#### Context
+The audit found hard-coded colours left in the two ECharts helpers: `RegulatoryImpactCharts.tsx` used hex fallbacks (`#243244`, `#708090`, `#dce2e8`, `#2563eb`) plus a hard-coded `#259779` series colour, and `RegulatoryAnalyticsCharts.tsx` duplicated a local palette hook with its own hex fallbacks and a hard-coded tooltip background. This broke the "no hex outside `tokens.css`" rule and could desynchronise charts from theme changes.
+
+#### Changes Made
+- Added `frontend/src/chartTokens.ts` with `useChartPalette()`, which reads `--font-sans`, `--text`, `--text-muted`, `--border`, `--surface-2`, `--brand-red`, `--info`, `--status-found` and `--actor-code` from the document root.
+- The hook re-reads tokens when `data-theme` changes or when the OS light/dark preference changes, so charts follow the theme without a reload.
+- `RegulatoryImpactCharts.tsx`: removed all hex fallbacks and the `#259779` series colour; status breakdown uses `--brand-red`, crosswalk change types use `--actor-code`, labels use `--text`.
+- `RegulatoryAnalyticsCharts.tsx`: deleted the local `usePalette` implementation, switched to the shared hook, replaced `--ink`/`--accent`/`--ok` aliases with canonical tokens, used `--surface-2` for tooltip background, and used `--font-sans` instead of a hard-coded `Inter` stack.
+- No numeric, layout, animation or data behaviour changed.
+
+#### Reasoning
+The status breakdown is an emphasis series, so `--brand-red` (the accent, at most one per view) is appropriate. Crosswalk change types are a deterministic code classification, so `--actor-code` keeps the "who did the work" meaning intact without reusing a status colour. Owner suggestions use `--status-found` because the chart shows drafted actions, and token counts use `--info`; neither borrows a status meaning. Keeping all reads in one hook avoids two divergent palettes drifting apart again.
+
+#### Files Affected
+- `frontend/src/chartTokens.ts` - new token-reading hook.
+- `frontend/src/pages/RegulatoryImpactCharts.tsx` - token palette, no hex.
+- `frontend/src/pages/RegulatoryAnalyticsCharts.tsx` - shared hook, no hex, token font and tooltip surface.
+
+#### Technical Details
+- No colour fallbacks are supplied by design. If a token were missing, the series would render with the ECharts default rather than inventing a colour.
+- The `MutationObserver` only watches `data-theme`; the `matchMedia` listener covers `prefers-color-scheme` when no explicit theme is set.
+- `useMemo(readChartPalette, [version])` rebuilds the palette after either event, so both chart files redraw on theme change.
+
+#### Impact
+Charts now stay on design.md colours in both themes, and a future token change updates every series automatically. No backend or data contract changed.
+
+#### Verification
+- `npx tsc --noEmit` in `frontend/`: passed.
+- `npm run build` in `frontend/`: passed.
+- `Select-String` over `frontend/src/**/*.{ts,tsx}`: no hex literals remain.
+- Not verified: visual comparison of chart colours in a live browser.
+
+#### Remaining Issues / Next Steps
+- `RegulatoryImpactCharts.tsx` still renders a hard-coded `IMPACT DASHBOARD` kicker and the section heading uses an all-caps string; the page-upgrade task should move it onto the shared page header components.
