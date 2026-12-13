@@ -775,3 +775,109 @@ Provides reusable, accessible, keyboard-operable primitives for upgrading the na
 
 #### Remaining Issues / Next Steps
 - Migrate `RegulatoryDocumentAnalyzer.tsx`, `main.tsx` navigation, and `Login.tsx` onto `src/components/` in the next tasks.
+
+### Frontend Shell Audit & Build Repair
+
+- Date: 2026-12-14
+- Status: Complete (audit + build fix; Shell task otherwise already implemented)
+
+#### Context
+An end-to-end audit of the production-quality frontend upgrade (visual foundation, component library, and `src/app/` navigation shell) found that the in-progress Shell work did not compile: `frontend/src/main.tsx` imported `Skeleton` from `src/ui.tsx`, but `ui.tsx` never re-exported it. `npm run build` therefore failed at `tsc --noEmit`, blocking every downstream task.
+
+The audit also re-checked the brief's "verified facts" against the repository. One fact was wrong: `xlsx` is not unused. `frontend/scripts/build-nist-regulatory-data.cjs` calls `require("xlsx")`, and `npm run build` runs that script before `tsc`/Vite, so removing the dependency would break the build.
+
+#### Changes Made
+- Re-exported `Skeleton` from `frontend/src/components/` through `frontend/src/ui.tsx` so the new `main.tsx` and legacy pages share one import path.
+- No navigation or page behaviour was changed.
+
+#### Reasoning
+`main.tsx` is the new shell entry point and already depends on `ui.tsx` for `MeCtx`, `ToastHost`, and `useRoute`. Adding a re-export is the smallest change that preserves backwards compatibility for legacy pages (which import many helpers from `ui.tsx`) without duplicating the `States.tsx` implementation.
+
+#### Files Affected
+- `frontend/src/ui.tsx` — added `export { Skeleton } from "./components";` with a comment explaining the legacy re-export.
+
+#### Technical Details
+- `Skeleton` remains implemented once in `frontend/src/components/States.tsx`; `ui.tsx` is a compatibility surface only.
+- `frontend/package.json` is unchanged: `xlsx` must stay until the NIST data build script is decoupled from `npm run build`.
+
+#### Impact
+Restores a green production build for the new `Shell`/`routes` work. No runtime behaviour or endpoint usage changed.
+
+#### Verification
+- `npm run build` in `frontend/`: passed (NIST data script + `tsc --noEmit` + Vite production build, 652 modules).
+- Production bundle check (`Select-String` over `frontend/dist/assets/*.js`):
+  - `DesignSystemShowcase` / `#/design` strings absent (`0` hits).
+  - `local-regdelta-reviewer` / `Local development session` absent (`0` hits).
+  - `xlsx` / `sheetjs` absent (`0` hits).
+- Spot-checks: no hex literals in `frontend/src/**/*.css` outside `styles/tokens.css`; no `compliant`/`certified` in `frontend/src/**/*.{ts,tsx}`; `prefers-reduced-motion` handled in `styles.css`.
+- Not verified: live browser screenshots at 1440/1024/640/390 px and screen-reader passes were not re-run in this task.
+
+#### Remaining Issues / Next Steps
+- `xlsx` removal is blocked by `scripts/build-nist-regulatory-data.cjs`; either keep the devDependency or replace the script's parser before removing it.
+- `frontend/src/pages/RegulatoryImpactCharts.tsx` and `RegulatoryAnalyticsCharts.tsx` still contain hard-coded chart fallback colours (e.g. `#259779`, `#243244`); the series colour `#259779` should be derived from a token.
+- `frontend/src/styles/tokens.css` defines `--on-brand`, `--actor-*`, `--shadow-0`, and light-theme shadow overrides that are not all present in `design.md` section 9; per rule 9 these should be added to `design.md` in a future doc task.
+- `design.md` has an uncommitted whitespace-only change in the working tree (trailing space after "Typography"); unrelated to this fix.
+
+### Production Navigation Shell (`src/app/Shell.tsx`, `src/app/routes.tsx`) & Regulatory Workspace Context
+
+- Date: 2026-12-14
+- Status: Complete
+
+#### Context
+The console still used the legacy `main.tsx` shell with a flat sidebar. The upgrade brief required a staff/client/auditor-aware navigation shell, a session-scoped client workspace selector in the top bar, visible AI provider and model with a MOCK badge, a production login guard that returns the user to the requested page, a permission-named denial screen, and the standard accessibility scaffolding (skip link, breadcrumbs, error boundary, 404).
+
+#### Changes Made
+- Added `frontend/src/app/Shell.tsx`:
+  - Staff sidebar: Overview, Regulatory changes, Review, Action plan, Evaluation, Settings and members.
+  - Legacy Console modules (Delivery dashboard, Review queue, Engagements, Readiness snapshots, Control library) moved under a collapsed `Console modules` group tagged `Legacy`; still reachable, never deleted.
+  - Client users see Overview, Action plan and My compliance program; auditor-only users get the same pages labelled read-only.
+  - Top bar: client workspace selector, active provider and model from `GET /v1/regulatory/ai-providers`, `MOCK` badge when the provider is `mock`, theme toggle and sign out.
+  - Accessibility: skip link to `#main-content`, breadcrumb navigation with `aria-current`, labelled sidebar, `aria-expanded` mobile menu button, permanent development banner when no API token is present.
+- Added `frontend/src/app/RegulatoryWorkspaceContext.tsx`:
+  - Filters memberships to those carrying the `ai.run` permission.
+  - Persists the selected tenant in `sessionStorage` under `RegDelta_workspace_id`, validated against current memberships.
+  - Loads the provider catalog once per session and exposes loading, error and refresh state.
+- Added `frontend/src/app/routes.tsx`:
+  - Route guards for `regulatory` (`is_staff` + `ai.run`), `review` (`ai.review` or `ai.run`), legacy staff routes, and dev-only `#/design`.
+  - `PermissionDenied` names the missing permission instead of rendering a blank page.
+  - `NotFound` page for unknown hash routes.
+  - Regulatory Review, Action plan, Evaluation and Settings render explicit placeholders describing what the backend does and does not support.
+- Rewrote `frontend/src/main.tsx` composition:
+  - Production guard stores the requested hash in `sessionStorage` (`RegDelta_return_to`) before redirecting to `#/login`, and restores it after sign-in.
+  - Development local reviewer session is retained, clearly labelled, and stripped from production builds.
+  - Wrapped routes in `ErrorBoundary` keyed by the route so Retry resets on navigation.
+  - Composed `MeCtx` and `RegulatoryWorkspaceProvider` around `Shell` and `Routes`.
+- Added shell, top-bar, breadcrumb, skip-link, legacy-group and mobile navigation styles to `frontend/src/styles.css`.
+- Re-exported `Skeleton` from `frontend/src/ui.tsx` for the new entry point while keeping legacy import paths working.
+
+#### Reasoning
+Tenant isolation belongs in one context rather than being re-derived per page, so the workspace choice cannot drift between screens. Role-based navigation is computed from `Me.memberships` and `is_staff` only, avoiding any hard-coded tenant or permission assumptions. The workspace selector is restricted to `ai.run` memberships because the regulatory endpoints require that permission. Legacy Console pages remain mounted but are demoted in navigation, satisfying the "hide, do not delete" rule without losing the working demo.
+
+#### Files Affected
+- `frontend/src/app/Shell.tsx` - new shell, navigation and top bar.
+- `frontend/src/app/RegulatoryWorkspaceContext.tsx` - new workspace and provider context.
+- `frontend/src/app/routes.tsx` - new guarded route table and 404/permission screens.
+- `frontend/src/app/ErrorBoundary.tsx` - new error boundary with Retry.
+- `frontend/src/main.tsx` - shell composition, production guard, dev reviewer.
+- `frontend/src/styles.css` - shell layout and responsive navigation styles.
+- `frontend/src/ui.tsx` - `Skeleton` compatibility re-export.
+
+#### Technical Details
+- Workspace storage key: `RegDelta_workspace_id` (session only). Return path key: `RegDelta_return_to` (session only).
+- Provider catalog endpoint: `GET /v1/regulatory/ai-providers`; the UI never invents a provider or model and shows `Not connected` when the request fails or no token is present.
+- `hasPerm()` prefers the active workspace permissions, then falls back to any membership in development; production behaviour is deny-by-default with a 404-style denial page.
+- The development bypass is guarded by `import.meta.env.DEV`, so Vite removes it from production output.
+
+#### Impact
+Navigation now differs correctly for staff, client and auditor sessions, and the selected client workspace persists across pages and reloads within the session. The regulatory flow no longer depends on the legacy Console. Existing legacy routes remain reachable for the working demo.
+
+#### Verification
+- `npm run build` in `frontend/`: passed after the `Skeleton` fix (NIST data script + `tsc --noEmit` + Vite production build, 652 modules).
+- Production bundle grep: `local-regdelta-reviewer`, `Local development session`, `DesignSystemShowcase` and `#/design` all absent.
+- Source checks: no `compliant`/`certified` in `frontend/src`; provider display reads only the backend catalog.
+- Not verified in this task: browser screenshots at 1440/1024/640/390 px and screen-reader passes.
+
+#### Remaining Issues / Next Steps
+- `#/review`, `#/actions`, `#/evaluation` and `#/settings` are permission-gated placeholders; only `#/regulatory` mounts the live workbench.
+- `frontend/src/pages/RegulatoryImpactCharts.tsx` and `RegulatoryAnalyticsCharts.tsx` still had hard-coded chart fallbacks when this entry was written; a follow-up frontend task replaces them with design tokens.
+- `xlsx` stays in `devDependencies` because the NIST data build script requires it.

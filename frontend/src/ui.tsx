@@ -2,6 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { api } from "./api";
 import { StatTile, Tabs as DsTabs } from "./components";
 
+// Re-export shared state components so legacy pages keep their existing import paths.
+export { Skeleton } from "./components";
+
 // ---------- hash router
 export function useRoute(): string[] {
   const [h, setH] = useState(location.hash || "#/");
