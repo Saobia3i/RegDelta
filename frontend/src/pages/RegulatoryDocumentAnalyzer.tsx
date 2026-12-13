@@ -492,7 +492,7 @@ export default function RegulatoryDocumentAnalyzer() {
     <div className="regdelta-workbench">
       <header className="rd-hero-header">
         <div>
-          <div className="rd-eyebrow">REGDELTA · DETECT · VERIFY · COMPLY</div>
+          <div className="rd-eyebrow">RegDelta · Detect · Verify · Comply</div>
           <h1>Regulatory Change Intelligence Workbench</h1>
         </div>
         {providerCatalog && (
@@ -512,7 +512,7 @@ export default function RegulatoryDocumentAnalyzer() {
       {!needsLogin && tenantId && (
         <section className="rd-watch-bar" aria-label="Step 1 watched source monitor">
           <div>
-            <span className="rd-kicker">STEP 1 · AUTONOMOUS VERSION WATCH</span>
+            <span className="rd-kicker">Step 1 · Autonomous version watch</span>
             <div>
               <b>{primaryWatch?.name || "NIST CSF Public Source Monitor"}</b>{" "}
               {primaryWatch?.last_sha256 && <code>SHA-256 {primaryWatch.last_sha256.slice(0, 16)}…</code>}
@@ -548,7 +548,7 @@ export default function RegulatoryDocumentAnalyzer() {
       <section className="rd-hero-input card">
         <div className="rd-hero-input-head">
           <div>
-            <span className="rd-kicker">STEPS 1–5 · FRAMEWORK UPLOAD, PROFILE &amp; AI SUMMARY</span>
+            <span className="rd-kicker">Steps 1–5 · Framework upload, profile &amp; AI summary</span>
             <h2>Upload NIST CSF 2.0 &amp; Configure Client Profile</h2>
           </div>
         </div>
@@ -661,7 +661,7 @@ export default function RegulatoryDocumentAnalyzer() {
         {comparison && (
           <section className="rd-code-detection" aria-label="Comparison derived from uploaded PDF">
             <div className="rd-dashboard-heading">
-              <div><span className="rd-kicker">CODE COMPARISON · DERIVED FROM THIS PDF</span><h3>Framework change detection</h3></div>
+              <div><span className="rd-kicker">Code comparison · Derived from this PDF</span><h3>Framework change detection</h3></div>
               <span>{comparison.metrics.old_sections} old sections · {comparison.metrics.new_sections} sections from uploaded PDF</span>
             </div>
             <div className="rd-doc-source">
@@ -703,7 +703,7 @@ export default function RegulatoryDocumentAnalyzer() {
 
         <section className="rd-pipeline" aria-label="Seven-step document workflow">
           <div className="rd-pipeline-head">
-            <div><span className="rd-kicker">REGDELTA · 7-STEP WORKFLOW</span><h3>Detect → Compare → Map → Draft → Verify → Approve → Act</h3></div>
+            <div><span className="rd-kicker">RegDelta · 7-step workflow</span><h3>Detect → Compare → Map → Draft → Verify → Approve → Act</h3></div>
             <span>Live status · this workspace</span>
           </div>
           <ol className="rd-pipeline-grid">
@@ -751,11 +751,11 @@ export default function RegulatoryDocumentAnalyzer() {
 
           <div className="rd-result-grid">
             <article className="rd-result-card">
-              <span className="rd-kicker">ENGLISH SUMMARY · <span className="rd-draft-pill">DRAFT</span></span>
+              <span className="rd-kicker">English summary · <span className="rd-draft-pill">DRAFT</span></span>
               <p style={{ whiteSpace: "pre-line" }}>{analysis.result.summary}</p>
             </article>
             <article className="rd-result-card rd-bangla-card">
-              <span className="rd-kicker">BANGLA ACTION SUMMARY · <span className="rd-draft-pill">DRAFT</span></span>
+              <span className="rd-kicker">Bangla action summary · <span className="rd-draft-pill">DRAFT</span></span>
               <p lang="bn" style={{ whiteSpace: "pre-line" }}>{analysis.result.bangla_summary}</p>
               <small>Bangla reviewer approval is required before client use.</small>
             </article>
@@ -763,7 +763,7 @@ export default function RegulatoryDocumentAnalyzer() {
 
           {analysis.result.draft_policy_update && (
             <article className="rd-result-card" style={{ marginTop: 12 }}>
-              <span className="rd-kicker">PROFILE-TAILORED POLICY AMENDMENT · <span className="rd-draft-pill">DRAFT</span></span>
+              <span className="rd-kicker">Profile-tailored policy amendment · <span className="rd-draft-pill">DRAFT</span></span>
               <p style={{ whiteSpace: "pre-line" }}>{analysis.result.draft_policy_update}</p>
             </article>
           )}
@@ -771,7 +771,7 @@ export default function RegulatoryDocumentAnalyzer() {
           <div className="rd-fix-grid" style={{ marginTop: 12 }}>
             {analysis.result.key_actions.map((action, index) => (
               <section key={index}>
-                <span className="rd-kicker">DRAFT ACTION {index + 1}</span>
+                <span className="rd-kicker">Draft action {index + 1}</span>
                 <p>{action.action}</p>
                 <small>Suggested owner: {action.owner_suggestion}</small>
               </section>
@@ -781,7 +781,7 @@ export default function RegulatoryDocumentAnalyzer() {
             {analysis.result.citations.map((citation, index) => (
               <article className="rd-change-card" key={index}>
                 <header>
-                  <div><span className="rd-kicker">SOURCE CITATION {index + 1} · PAGE {citation.page}</span><h3>Verified against uploaded PDF</h3></div>
+                  <div><span className="rd-kicker">Source citation {index + 1} · Page {citation.page}</span><h3>Verified against uploaded PDF</h3></div>
                   <span className="rd-impact-status evidence_found">✓ Found word for word</span>
                 </header>
                 <blockquote>“{citation.quote}”</blockquote>
@@ -812,7 +812,7 @@ export default function RegulatoryDocumentAnalyzer() {
         <section className="rd-impact-section" aria-label="Steps 3 to 6 client policy impact and human approval">
           <div className="rd-hero-input-head">
             <div>
-              <span className="rd-kicker">STEPS 3–6 · CLIENT POLICY MAPPING, HUMAN APPROVAL &amp; LOCAL EXPORT</span>
+              <span className="rd-kicker">Steps 3–6 · Client policy mapping, human approval &amp; local export</span>
               <h2>Map Regulatory Changes to Client Policy {selectedPolicyId === "sample" && <span className="rd-sample-pill">SAMPLE</span>}</h2>
             </div>
             <button className="btn sm" type="button" onClick={exportApprovedMarkdown} disabled={approvedCount === 0}>
@@ -864,7 +864,7 @@ export default function RegulatoryDocumentAnalyzer() {
                 <small>Quote verification rate: {(impactSummary.verify_rate * 100).toFixed(1)}%</small>
               </article>
               <article className="rd-result-card rd-bangla-card">
-                <span className="rd-kicker">BANGLA ACTION PLAN · <span className="rd-draft-pill">DRAFT</span></span>
+                <span className="rd-kicker">Bangla action plan · <span className="rd-draft-pill">DRAFT</span></span>
                 <p lang="bn">{impactSummary.bangla_summary}</p>
               </article>
             </div>
@@ -939,11 +939,11 @@ export default function RegulatoryDocumentAnalyzer() {
 
                     <div className="rd-fix-grid">
                       <section>
-                        <span className="rd-kicker">POLICY UPDATE · {isApproved ? "APPROVED" : "DRAFT"}</span>
+                        <span className="rd-kicker">Policy update · {isApproved ? "Approved" : <span className="rd-draft-pill">DRAFT</span>}</span>
                         <p>{finding.draft_policy_update}</p>
                       </section>
                       <section>
-                        <span className="rd-kicker">TECHNICAL REMEDIATION TASK · {isApproved ? "APPROVED" : "DRAFT"}</span>
+                        <span className="rd-kicker">Technical remediation task · {isApproved ? "Approved" : <span className="rd-draft-pill">DRAFT</span>}</span>
                         <p>{finding.remediation_task}</p>
                       </section>
                     </div>

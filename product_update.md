@@ -677,3 +677,47 @@ The two limits previously invoked the scripted provider. All 12 budget and regul
 #### Remaining Issues / Next Steps
 
 The budget-only branch leaves presentation of the skip reason to the client.
+
+### Visual Foundation & Design Tokens Upgrade
+
+- Date: 2026-12-14
+- Status: Complete
+
+#### Context
+The frontend previously used a glassmorphism theme (`styles.css` with backdrop blur, radial gradient blobs, and Geist font references) and hard-coded light colours (`#fff`, `#fbfcfd`, `#f6faf9`, `#f8fafc`) in `regulatory-changes.css` that disagreed with `design.md`. Self-hosted fonts (`IBM Plex Sans`, `IBM Plex Mono`, `Noto Sans Bengali`) and missing tokens (`--brand-red-text`, `--font-bn`, `--warning`, `--surface-1`, `--actor-*`) were not defined.
+
+#### Changes Made
+- Audited `frontend/src/` and `frontend/scripts/` for `xlsx` usage: confirmed `frontend/src/` has zero imports, while `frontend/scripts/build-nist-regulatory-data.cjs` imports `xlsx` and is invoked by `npm run build` (`package.json`), so `xlsx` was retained in `devDependencies` to keep `npm run build` green.
+- Added self-hosted `.woff2` font files in `frontend/public/fonts/` (`IBM Plex Sans` 400/500/600/700, `IBM Plex Mono` 400, `Noto Sans Bengali` 400/500/600) with `font-display: swap` and `<link rel="preload">` for `ibm-plex-sans-400.woff2` in `frontend/index.html`.
+- Created `frontend/src/styles/tokens.css` from `design.md` section 9 (dark default, `[data-theme="light"]`, `prefers-color-scheme: light` when unset, `[lang="bn"]` at `1.75` line-height) plus section 2.5 actor tokens (`--actor-ai`, `--actor-code`, `--actor-verifier`, `--actor-human`) and legacy compatibility aliases mapped to `design.md` tokens.
+- Rewrote `frontend/src/styles.css` and `frontend/src/pages/regulatory-changes.css` onto `tokens.css`, removing all glassmorphism (backdrop blur, blobs, gradients, inset highlights) and all hard-coded hex values outside `tokens.css`, enforcing `design.md` card (`radius-lg`, 24px padding, 1px border, `shadow-1`), button (`32/40/48px`, `radius-md`), and input (`40px`) specs, `prefers-reduced-motion` support, and responsive breakpoints (`1024px`, `640px`, `390px`).
+- Updated all-caps kickers/eyebrows in `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx` to sentence-case labels.
+
+#### Reasoning
+Self-hosting the WOFF2 fonts avoids external network dependencies and eliminates missing-font warnings. Mapping legacy class names and CSS variables in `tokens.css` keeps existing Console pages functional without visual regressions while later tasks migrate components. Retaining `xlsx` prevents breaking `scripts/build-nist-regulatory-data.cjs` during `npm run build`.
+
+#### Files Affected
+- `frontend/index.html` — preloads `/fonts/ibm-plex-sans-400.woff2` and removes external font requests.
+- `frontend/public/fonts/*.woff2` — self-hosted `IBM Plex Sans`, `IBM Plex Mono`, and `Noto Sans Bengali` font files.
+- `frontend/src/styles/tokens.css` — `design.md` section 9 + section 2.5 CSS custom properties.
+- `frontend/src/styles.css` — flat token-based shell, typography, cards, buttons, inputs, tables, and responsive rules.
+- `frontend/src/pages/regulatory-changes.css` — token-based workbench styles with zero hard-coded hex values.
+- `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx` — sentence-case kicker and eyebrow labels.
+
+#### Technical Details
+- Added `lucide-react` to `frontend/package.json` and `frontend/package-lock.json` for upcoming icon standardization.
+- Verified with `Select-String` that zero hex literals (`#[0-9a-fA-F]{3,8}`) exist in any `.css` file outside `frontend/src/styles/tokens.css`.
+
+#### Impact
+All existing pages (Login, Dashboard, Regulatory changes, and legacy Console routes) now render on the `design.md` dark/light token system with self-hosted `IBM Plex Sans`, `IBM Plex Mono`, and `Noto Sans Bengali` (`line-height: 1.75` on `lang="bn"`).
+
+#### Verification
+- `npm run build` in `frontend/`: passed (`tsc --noEmit` + Vite production build, 634 modules transformed).
+- Headless Chrome verification across `http://127.0.0.1:5173/#/regulatory`, `#/`, and `#/login` in both dark and light themes at 1440×900:
+  - `document.fonts` confirmed all 8 font faces loaded (`IBM Plex Sans` 400/500/600/700, `IBM Plex Mono` 400, `Noto Sans Bengali` 400/500/600) with zero font console warnings.
+  - Bangla sample `<p lang="bn">` computed `fontFamily: "Noto Sans Bengali", "Hind Siliguri", sans-serif` and `lineHeight: 28px` at `16px` (`1.75×`).
+  - Captured and visually inspected dark and light screenshots for all three routes.
+
+#### Remaining Issues / Next Steps
+- Note: `frontend/public/regdelta-logo.png` has an opaque black background, so on the light-theme Login page it renders as a dark rectangle; address in the Login/Shell task by placing it on a `#0A0A0D` surface or using a transparent asset per `design.md` §6.
+- Decide whether `scripts/build-nist-regulatory-data.cjs` should be decoupled from `npm run build` if `xlsx` is to be removed from `devDependencies`.

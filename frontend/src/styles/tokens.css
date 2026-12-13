@@ -1,0 +1,205 @@
+/* RegDelta Design System Tokens — Source of truth: design.md */
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-sans-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-sans-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-sans-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-sans-700.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Noto Sans Bengali";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/noto-sans-bengali-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Noto Sans Bengali";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/noto-sans-bengali-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Noto Sans Bengali";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/noto-sans-bengali-600.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: dark;
+
+  /* fonts */
+  --font-sans: "IBM Plex Sans", "Noto Sans Bengali", system-ui, "Segoe UI", Arial, sans-serif;
+  --font-bn: "Noto Sans Bengali", "Hind Siliguri", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+
+  /* type */
+  --text-display: 700 36px/44px var(--font-sans);
+  --text-h1: 700 28px/36px var(--font-sans);
+  --text-h2: 600 22px/30px var(--font-sans);
+  --text-h3: 600 18px/26px var(--font-sans);
+  --text-body: 400 15px/24px var(--font-sans);
+  --text-body-lg: 400 16px/26px var(--font-sans);
+  --text-label: 500 13px/18px var(--font-sans);
+  --text-caption: 400 12px/16px var(--font-sans);
+  --text-overline: 500 11px/16px var(--font-sans);
+  --text-mono: 400 13px/20px var(--font-mono);
+
+  /* brand */
+  --brand-red: #E3141C;
+  --brand-red-hover: #C50F16;
+  --brand-red-text: #FF3A43;
+  --brand-red-soft: rgba(227, 20, 28, .12);
+  --crossorigin-green: #2FE06C;
+  --on-brand: #FFFFFF;
+
+  /* neutrals (dark) */
+  --bg: #0A0A0D;
+  --surface-1: #121217;
+  --surface-2: #1A1A21;
+  --surface-3: #24242D;
+  --border: #2C2C36;
+  --border-strong: #3D3D4A;
+  --text: #F4F4F6;
+  --text-muted: #A0A0AC;
+  --text-subtle: #6E6E7A;
+
+  /* statuses and feedback */
+  --status-found: #2FE06C;
+  --status-missing: #F6B73C;
+  --status-conflict: #FF4D55;
+  --status-review: #B9A0FF;
+  --success: #2FE06C;
+  --warning: #F6B73C;
+  --danger: #FF4D55;
+  --info: #5B9BFF;
+
+  /* actors (design.md section 2.5) */
+  --actor-ai: #5B9BFF;
+  --actor-code: #9A9AA6;
+  --actor-verifier: #2FE06C;
+  --actor-human: #FF8D42;
+
+  /* spacing, radius, elevation */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-full: 999px;
+  --shadow-0: none;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .30), 0 4px 12px rgba(0, 0, 0, .20);
+  --shadow-2: 0 8px 30px rgba(0, 0, 0, .45);
+  --shadow-3: 0 20px 60px rgba(0, 0, 0, .55);
+  --focus-ring: 0 0 0 3px rgba(227, 20, 28, .45);
+
+  /* motion */
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --ease: cubic-bezier(.2, 0, 0, 1);
+
+  /* legacy compatibility aliases mapped strictly to design.md tokens */
+  --bg-2: var(--surface-1);
+  --line: var(--border);
+  --soft: var(--surface-2);
+  --ink: var(--text);
+  --muted: var(--text-muted);
+  --faint: var(--text-subtle);
+  --accent: var(--brand-red);
+  --accent-soft: var(--brand-red-soft);
+  --ok: var(--status-found);
+  --warn: var(--warning);
+  --surface-solid: var(--surface-1);
+  --radius: var(--radius-lg);
+  --mono: var(--font-mono);
+  --shadow: var(--shadow-1);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:where(:not([data-theme="dark"])) {
+    color-scheme: light;
+    --bg: #F6F6F8;
+    --surface-1: #FFFFFF;
+    --surface-2: #F0F0F3;
+    --surface-3: #E7E7EC;
+    --border: #E1E1E7;
+    --border-strong: #C9C9D3;
+    --text: #111116;
+    --text-muted: #5C5C68;
+    --text-subtle: #8C8C98;
+    --brand-red-text: #C50F16;
+    --status-found: #15803D;
+    --status-missing: #B45309;
+    --status-conflict: #B91C1C;
+    --status-review: #6D28D9;
+    --shadow-1: 0 1px 2px rgba(17, 17, 22, .06), 0 4px 12px rgba(17, 17, 22, .05);
+    --shadow-2: 0 8px 30px rgba(17, 17, 22, .12);
+    --shadow-3: 0 20px 60px rgba(17, 17, 22, .18);
+  }
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F6F6F8;
+  --surface-1: #FFFFFF;
+  --surface-2: #F0F0F3;
+  --surface-3: #E7E7EC;
+  --border: #E1E1E7;
+  --border-strong: #C9C9D3;
+  --text: #111116;
+  --text-muted: #5C5C68;
+  --text-subtle: #8C8C98;
+  --brand-red-text: #C50F16;
+  --status-found: #15803D;
+  --status-missing: #B45309;
+  --status-conflict: #B91C1C;
+  --status-review: #6D28D9;
+  --shadow-1: 0 1px 2px rgba(17, 17, 22, .06), 0 4px 12px rgba(17, 17, 22, .05);
+  --shadow-2: 0 8px 30px rgba(17, 17, 22, .12);
+  --shadow-3: 0 20px 60px rgba(17, 17, 22, .18);
+}
+
+[lang="bn"] {
+  font-family: var(--font-bn);
+  line-height: 1.75;
+}
