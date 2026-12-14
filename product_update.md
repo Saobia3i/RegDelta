@@ -765,3 +765,41 @@ Reproduced the wrong label for both appended text and a switch from “must” t
 #### Remaining Issues / Next Steps
 
 Review borderline and genuine renumbered rows on other datasets before extending the heuristic.
+
+### Keep uploaded NIST comparison text inside the CSF Core
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The upload parser read through the end of the PDF after the last section. On the bundled NIST file it included the Tiers appendix and glossary in RC.CO-04. It also accepted duplicate IDs and overwrote the earlier description.
+
+#### Changes Made
+
+Use the standalone CSF Core and CSF Tiers headings as extraction boundaries when they are present. Reject duplicate normalized Core IDs with an explicit HTTP 422 message before comparing sections.
+
+#### Reasoning
+
+Only Core descriptions should contribute to the comparison. Repeated IDs are ambiguous and need a corrected upload.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` limits extraction to the Core and checks ID uniqueness.
+- `backend/tests/test_regulatory_upload.py` uploads the bundled PDF and exercises a duplicate added inside the Core.
+
+#### Technical Details
+
+Only standalone headings establish boundaries, so entries in the table of contents do not truncate the document. The existing title and expected-inventory checks still apply.
+
+#### Impact
+
+The bundled PDF still extracts 106 sections. RC.CO-04 contains its Core description, and an upload with a duplicate Core ID gets a clear explanation before any comparison.
+
+#### Verification
+
+Reproduced both problems against the bundled file and a copy with a repeated section. Backend lint and both upload API tests passed.
+
+#### Remaining Issues / Next Steps
+
+Test other text-export formats if the supported document scope expands.
