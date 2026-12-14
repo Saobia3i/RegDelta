@@ -967,10 +967,90 @@ Rechecked on 2026-12-14 after resolving the conflicts with main. The workbench r
 
 Mixed verification and complete rejection were exercised with scripted model output because the live Gemini smoke run returned fully verified citations.
 
+### Keep policy impact review counts consistent
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+Policy impact can reclassify a code-flagged ambiguous pair. The response included the updated row but still displayed the original count of ambiguous pairs.
+
+#### Changes Made
+
+Recompute change-type counts and the remaining unclear count from the final rows after model-assisted classification.
+
+#### Reasoning
+
+Consumers can use the returned counts to summarize the returned rows. Precision and recall still describe the same deterministic section relationships.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` refreshes policy-impact aggregates.
+- `backend/tests/test_regulatory_impact.py` exercises the policy-impact API after a scripted reclassification.
+
+#### Technical Details
+
+The model remains limited to previously unclear pairs. Reclassification updates labels, so the comparison's matched section IDs and relationship metrics stay stable.
+
+#### Impact
+
+The API now reports the number of items that still need classification review.
+
+#### Verification
+
+Reproduced the stale count before changing the code. The focused API test and backend lint passed. The test verifies that an attempted relabel of an already decided pair is ignored and relationship metrics remain consistent.
+
+Rechecked on 2026-12-14. Current main already refreshes these totals. The conflict resolution retains its existing implementation and adds only regression coverage. Seven policy-impact tests passed.
+
+#### Remaining Issues / Next Steps
+
+Review the results when this existing endpoint is wired into a future user-facing workflow.
+
+### Require evidence samples for recorded control tests
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+A manual test with zero samples could be recorded as a pass. Spreadsheet preview also accepted zero or missing samples and negative deviations, including rows that could fail when the import was applied.
+
+#### Changes Made
+
+Share sample-count validation between manual test recording and spreadsheet import. Invalid import rows are reported by row number so usable rows can still be applied.
+
+#### Reasoning
+
+A recorded test requires actual samples. Preview and apply should agree on which rows are usable.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/assurance.py` shares sample-count validation across both workflows.
+- `backend/tests/test_assurance_sample_counts.py` verifies manual rejection and matching preview and apply results.
+
+#### Technical Details
+
+Accept positive samples and deviations between zero and the sample count. Numeric conversion errors are treated as row errors during import.
+
+#### Impact
+
+New zero-sample results are rejected. The change applies to new submissions and imports.
+
+#### Verification
+
+Both new API cases and the existing exception workflow case passed, along with backend lint.
+
+Rechecked on 2026-12-14 after resolving the changelog conflict with main. Both zero-sample regression tests and backend lint passed.
+
+#### Remaining Issues / Next Steps
+
+Existing historical records and ambiguity between multiple controls mapped to one standard reference are separate issues.
+
 ### Recover eligible matches left behind by weak assignments
 
 - **Date** — 2026-12-05
-- **Status** — Implemented and verified locally. Proposed for review because the benchmark results vary by source.
+- **Status** — Implemented and verified locally against the current bundled and uploaded NIST inventories.
 
 #### Context
 
@@ -991,7 +1071,7 @@ Previously accepted one-to-one pairs should retain their precedence. A second pa
 
 #### Technical Details
 
-The second pass uses the existing deterministic matching threshold. OLIR relationships are used only for evaluation.
+The second pass uses the existing deterministic matching threshold. A candidate must also reach that threshold on balanced token coverage (twice the shared token count divided by the two token counts). This prevents a short excerpt from displacing a split or merge by itself. OLIR relationships are used only for evaluation.
 
 #### Impact
 
@@ -1003,6 +1083,8 @@ The new regression test and backend lint passed. On bundled NIST inventories, pr
 
 Rechecked on 2026-12-14 with current main and the Core-only upload parser. All 12 comparison and upload tests passed. For the 155 reference relationships, bundled precision rose from 56.00% to 62.50% and recall from 18.06% to 19.35%. With the uploaded PDF, precision rose from 54.90% to 55.10% and recall fell from 18.06% to 17.42%. The upload lost one true positive and one false positive. The PR remains in draft for review of that trade-off.
 
+The revised coverage guard preserves the current uploaded-PDF result of 28 true positives, 23 false positives, 54.90% precision, and 18.06% recall. Bundled results improve from 28 to 30 true positives and from 22 to 18 false positives. All 13 focused comparison and upload tests passed.
+
 #### Remaining Issues / Next Steps
 
-Review whether the uploaded-PDF recall decrease is an acceptable trade-off before merging.
+Measure matching quality on other framework inventories before broadening the heuristic.
