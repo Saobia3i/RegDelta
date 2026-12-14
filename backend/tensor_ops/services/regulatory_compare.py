@@ -112,6 +112,29 @@ def _maximum_assignment(scores: list[list[float]]) -> list[tuple[int, int]]:
     return [(i, j) for i, j in pairs if i < rows and j < cols]
 
 
+def _eligible_matches(
+    scores: list[list[float]], old_tokens: list[frozenset[str]], new_tokens: list[frozenset[str]],
+) -> list[tuple[int, int]]:
+    matches = [(i, j) for i, j in _maximum_assignment(scores) if scores[i][j] >= MATCH_THRESHOLD]
+    used_rows = {i for i, _ in matches}
+    used_cols = {j for _, j in matches}
+    rows = [i for i in range(len(scores)) if i not in used_rows]
+    cols = [j for j in range(len(scores[0])) if j not in used_cols] if scores else []
+    # A high overlap score can come from a short excerpt in a much longer
+    # section. Require balanced coverage before a residual pair takes
+    # precedence over split and merge detection.
+    remaining = []
+    for i in rows:
+        row = []
+        for j in cols:
+            old, new = old_tokens[i], new_tokens[j]
+            combined_size = len(old) + len(new)
+            coverage = 2 * len(old & new) / combined_size if combined_size else 0.0
+            row.append(scores[i][j] if coverage >= MATCH_THRESHOLD else 0.0)
+        remaining.append(row)
+    return matches + [(rows[i], cols[j]) for i, j in _maximum_assignment(remaining) if remaining[i][j] >= MATCH_THRESHOLD]
+
+
 def _obligation_terms(text: str) -> Counter[str]:
     return Counter("must" if term == "shall" else term for term in _OBLIGATION_TERMS.findall(normalize_text(text)))
 
@@ -183,10 +206,10 @@ def compare_frameworks(dataset: dict[str, Any], uploaded_new_sections: list[dict
                    for a in remaining_old]
     accepted_old: set[str] = set()
     accepted_new: set[str] = set()
-    for i, j in _maximum_assignment(pair_scores):
+    old_tokens = [_tokens(old[i]["text"]) for i in remaining_old]
+    new_tokens = [_tokens(new[j]["text"]) for j in remaining_new]
+    for i, j in _eligible_matches(pair_scores, old_tokens, new_tokens):
         score = pair_scores[i][j]
-        if score < MATCH_THRESHOLD:
-            continue
         old_id, new_id = remaining_old[i], remaining_new[j]
         kind, reason = _classify(old[old_id], new[new_id], score)
         items.append(_item([old[old_id]], [new[new_id]], kind, score, reason))

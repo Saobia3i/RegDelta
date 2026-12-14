@@ -1046,3 +1046,45 @@ Rechecked on 2026-12-14 after resolving the changelog conflict with main. Both z
 #### Remaining Issues / Next Steps
 
 Existing historical records and ambiguity between multiple controls mapped to one standard reference are separate issues.
+
+### Recover eligible matches left behind by weak assignments
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally against the current bundled and uploaded NIST inventories.
+
+#### Context
+
+A global assignment could choose several below-threshold pairs and discard them, leaving an above-threshold comparison between two unassigned sections behind. A synthetic case then produced a misleading merge.
+
+#### Changes Made
+
+Keep the eligible pairs from the first assignment and run a second assignment over the remaining rows and columns, giving weak pairs zero weight.
+
+#### Reasoning
+
+Previously accepted one-to-one pairs should retain their precedence. A second pass recovers eligible comparisons before grouping or classifying sections as added or removed.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/regulatory_compare.py` adds the residual assignment.
+- `backend/tests/test_regulatory_assignment.py` reproduces the weak-pair displacement case.
+
+#### Technical Details
+
+The second pass uses the existing deterministic matching threshold. A candidate must also reach that threshold on balanced token coverage (twice the shared token count divided by the two token counts). This prevents a short excerpt from displacing a split or merge by itself. OLIR relationships are used only for evaluation.
+
+#### Impact
+
+Some residual sections pair instead of becoming groups or unpaired rows. The API response format is unchanged.
+
+#### Verification
+
+The new regression test and backend lint passed. On bundled NIST inventories, precision moved from 56.0% to 62.5% and recall from 18.06% to 19.35%. On the bundled PDF upload, precision moved from 53.06% to 53.19% and recall from 16.77% to 16.13%. With the separate Core-only parsing change, both sides of the comparison still showed an uploaded-PDF trade-off of one fewer true positive and one fewer false positive.
+
+Rechecked on 2026-12-14 with current main and the Core-only upload parser. All 12 comparison and upload tests passed. For the 155 reference relationships, bundled precision rose from 56.00% to 62.50% and recall from 18.06% to 19.35%. With the uploaded PDF, precision rose from 54.90% to 55.10% and recall fell from 18.06% to 17.42%. The upload lost one true positive and one false positive. The PR remains in draft for review of that trade-off.
+
+The revised coverage guard preserves the current uploaded-PDF result of 28 true positives, 23 false positives, 54.90% precision, and 18.06% recall. Bundled results improve from 28 to 30 true positives and from 22 to 18 false positives. All 13 focused comparison and upload tests passed.
+
+#### Remaining Issues / Next Steps
+
+Measure matching quality on other framework inventories before broadening the heuristic.
