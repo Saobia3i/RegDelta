@@ -1,5 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
+import { StatTile, Tabs as DsTabs } from "./components";
+
+// Re-export shared state components so legacy pages keep their existing import paths.
+export { Skeleton } from "./components";
 
 // ---------- hash router
 export function useRoute(): string[] {
@@ -76,11 +80,16 @@ export function Pill({ s }: { s: string | null | undefined }) {
   return <span className={`pill ${TONE[s] || ""}`}>{s.replace(/_/g, " ")}</span>;
 }
 export function Stat({ k, v, n }: { k: string; v: ReactNode; n?: ReactNode }) {
-  return <div className="card stat"><div className="k">{k}</div><div className="v">{v}</div>{n && <div className="n">{n}</div>}</div>;
+  return <StatTile label={k} value={v} helper={n} />;
 }
 export function Tabs({ tabs, on, set }: { tabs: [string, string][]; on: string; set: (t: string) => void }) {
-  return <div className="tabs" role="tablist">{tabs.map(([k, l]) =>
-    <button key={k} role="tab" aria-selected={on === k} className={on === k ? "on" : ""} onClick={() => set(k)}>{l}</button>)}</div>;
+  return (
+    <DsTabs
+      items={tabs.map(([id, label]) => ({ id, label }))}
+      activeId={on}
+      onChange={set}
+    />
+  );
 }
 export function Err({ e }: { e: string | null }) { return e ? <div className="err">{e}</div> : null; }
 export function Loading({ what = "Loading" }: { what?: string }) { return <p className="muted">{what}…</p>; }
