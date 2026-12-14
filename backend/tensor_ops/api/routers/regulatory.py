@@ -934,7 +934,10 @@ async def analyze_impact(
         framework_comparison["counts"] = counts
         framework_comparison["metrics"]["unclear_count"] = counts.get("unclear", 0)
 
-        by_id = {item.get("row_id"): item for item in data["changes"] if isinstance(item, dict)}
+        by_id = {
+            item["row_id"]: item for item in data["changes"]
+            if isinstance(item, dict) and isinstance(item.get("row_id"), str)
+        }
         mapped: list[dict[str, Any]] = []
         quotes_checked = 0
         quotes_passed = 0
@@ -951,9 +954,19 @@ async def analyze_impact(
                         "confidence": 0.0, "regulation_quote": "", "policy_quote": "", "policy_quote_page": 1,
                         "recommended_policy_change": "Consultant review required.", "remediation_task": "Review this NIST change against the client's policy."}
             status = item.get("impact_status")
-            if status not in {"evidence_found", "evidence_missing", "conflict", "needs_human_review"}:
+            notes: list[str] = []
+            if not isinstance(status, str) or status not in {"evidence_found", "evidence_missing", "conflict", "needs_human_review"}:
                 status = "needs_human_review"
-            confidence = max(0.0, min(1.0, float(item.get("confidence", 0) or 0)))
+                notes.append("The model supplied an invalid impact status.")
+            raw_confidence = item.get("confidence")
+            try:
+                confidence = float(raw_confidence)
+            except (TypeError, ValueError, OverflowError):
+                confidence = -1.0
+            if isinstance(raw_confidence, bool) or not 0.0 <= confidence <= 1.0:
+                confidence = 0.0
+                status = "needs_human_review"
+                notes.append("The model supplied an invalid confidence score.")
 
             # Step 5: Verify regulation quote verbatim against supplied transition text
             reg_source = f"{row.get('oldText', '')}\n{row.get('newText', '')}"
@@ -968,7 +981,12 @@ async def analyze_impact(
             # Step 5: Verify policy quote verbatim against claimed policy page
             policy_quote = item.get("policy_quote") if isinstance(item.get("policy_quote"), str) else ""
             page_no = item.get("policy_quote_page", 1)
-            policy_source = next((x["text"] for x in policy_pages if x["page"] == page_no), "")
+            policy_source = ""
+            if type(page_no) is int and page_no >= 1:
+                policy_source = next((x["text"] for x in policy_pages if x["page"] == page_no), "")
+            else:
+                status = "needs_human_review"
+                notes.append("The model supplied an invalid policy quote page.")
             verified_policy_quote: str | None = None
             if policy_quote.strip():
                 quotes_checked += 1
@@ -976,7 +994,6 @@ async def analyze_impact(
                 if verified_policy_quote:
                     quotes_passed += 1
 
-            notes: list[str] = []
             if verified_reg_quote:
                 notes.append("Regulation quote verified word-for-word.")
             elif raw_reg_quote.strip():

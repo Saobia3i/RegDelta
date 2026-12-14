@@ -841,3 +841,43 @@ Reproduced the acceptance of punctuation, a different deadline, and a different 
 #### Remaining Issues / Next Steps
 
 Context and applicability still require human review even when a citation passes verification.
+
+### Flag malformed AI policy findings individually
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+A malformed model finding could fail the entire policy-impact response. Some invalid confidence values could also be clamped into apparent full confidence, and a boolean page value could be treated as page one.
+
+#### Changes Made
+
+Ignore malformed row IDs and flag individual findings with invalid status, confidence, or source page information. The response keeps the other assessed findings and explains why a specific item needs review.
+
+#### Reasoning
+
+Unsupported model data should neither erase a valid neighboring finding nor be presented with apparent confidence.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` validates model fields while assembling each policy-impact finding.
+- `backend/tests/test_policy_impact_validation.py` covers nonnumeric, NaN, boolean, and out-of-range confidence, malformed status and page values, and an invalid row ID.
+
+#### Technical Details
+
+Confidence is accepted only within the zero-to-one range and a boolean is rejected. Evidence quotations are checked against an integer page number. Verified quotes on otherwise flagged rows remain available for review.
+
+#### Impact
+
+Malformed findings return **Needs human review** instead of blocking the valid parts of the response.
+
+#### Verification
+
+Reproduced HTTP 502 with a malformed model reply. All six focused API cases and backend lint passed after the change.
+
+Rechecked on 2026-12-14 after reconciling with current main. All 24 focused policy workflow, malformed-finding, and quote-repair tests passed. The conflict resolution retains persisted findings, regulation quote checks, and existing review totals.
+
+#### Remaining Issues / Next Steps
+
+Try this behavior with real model outputs when operating the policy-impact API.
