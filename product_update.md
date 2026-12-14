@@ -7,7 +7,7 @@
 - **Product:** RegDelta â€” regulatory change detection, evidence-backed policy drafting, and human-approved fix tasks.
 - **Current phase:** Phase 0 â€” Align scope and establish a trustworthy baseline.
 - **Overall delivery status:** Planning and baseline alignment; no phase is recorded as complete yet.
-- **Last updated:** 2026-11-18.
+- **Last updated:** 2026-12-14.
 - **Source context:** Project plan/team handbook and project report PDFs supplied by the user; see `product.md` Â§12.
 
 ## Phase tracker
@@ -958,3 +958,297 @@ Documentation now matches the shipped token set, and future charts and pages can
 
 #### Remaining Issues / Next Steps
 - Remove the legacy alias block from `tokens.css` once the remaining legacy pages are migrated off the old class names.
+
+### Regulatory Workbench Split into Feature Modules
+
+- Date: 2026-12-14
+- Status: Complete
+
+#### Context
+`frontend/src/pages/RegulatoryDocumentAnalyzer.tsx` was a 1,035-line component that mixed every inline API type, raw `fetch` payload construction, fourteen pieces of screen state, and all visual blocks. The frontend brief required the regulatory flow to move into `src/features/regulatory/` with a context and reducer that keep comparison, analysis, impact summary, findings, policy, profile, and provider choice alive while moving between tabs. It also required four behaviour fixes and unit tests for pure helpers.
+
+#### Changes Made
+- Created `frontend/src/features/regulatory/types.ts` with every API and view type that used to be inline. No `any` was added.
+- Created `frontend/src/features/regulatory/api.ts` with typed wrappers for every endpoint used by the flow and one place for each `FormData` body (`buildCompareForm`, `buildAnalyzeForm`, `buildImpactForm`).
+- Created `frontend/src/features/regulatory/helpers.ts` for safe status labels, approved counts, finding filtering, Markdown export, CSV export, comparison-context trimming, and decision outcome text.
+- Created `frontend/src/features/regulatory/state/RegulatoryProvider.tsx` with a typed reducer holding `comparison`, `analysis`, `impactSummary`, `findings`, `selectedPolicyId`, `profile`, `provider`, `resolveUnclear`, busy/error flags, and the selected tenant.
+- Mounted `RegulatoryProvider` above `Shell` in `frontend/src/main.tsx` so results survive navigation between routes and tabs; `frontend/src/pages/RegulatoryChanges.tsx` is now a thin route wrapper that renders `<Workbench />`.
+- Added hooks: `useProviders`, `useWatchSources`, `usePolicies`, `useProfile`, `useFindings`, `useDecision`, plus `useRegulatoryActions` for compare, analyze, and impact calls.
+- Added one component file per visual block: `WorkbenchHeader`, `WatchSourceBar`, `UploadPanel`, `ProfileSettings`, `ComparisonPanel`, `PipelineSteps`, `AnalysisResult`, `ImpactSection`, `FindingsToolbar`, `ImpactSummaryCards`, `FindingCard`, and the `Workbench` container.
+- Deleted `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx`; no other module imported it.
+- Added `vitest` 3.2.7 as a devDependency and `"test": "vitest run"` to `frontend/package.json`.
+- Added `frontend/src/features/regulatory/helpers.test.ts` with 13 unit tests for status mapping, finding filters, CSV and Markdown builders, approved counts, CSV escaping, and decision outcome text.
+
+#### Behaviour Fixes
+- Comparison no longer starts on file selection. `chooseFile` only resets prior results; `Compare uploaded document` calls `/v1/regulatory/compare-framework-upload`.
+- Watch sources render one row per source with its own `Check now` button. The empty state keeps a single default check that sends `source_id: null`.
+- Every finding card has a reviewer comment field. Approve and edit send it as optional; reject requires non-empty text before the confirm button enables, and the hook repeats the guard.
+- A `409` from the decision endpoint is shown as `Someone else changed this finding. Reload to see the latest.` with a `Reload findings` action.
+- Decision responses now show `redrafted` and `redraft_skip_reason`. `budget_exhausted` renders `Rejected. Re-draft skipped because the AI budget is exhausted.` and other skips render `Rejected. The draft was not re-generated.`
+
+#### Reasoning
+A single reducer removes the possibility of the comparison, analysis, and findings panels disagreeing about the active workspace or provider, and it keeps results mounted while the user opens other tabs. Moving payload construction into `api.ts` makes the network contract reviewable in one file. The pure helpers are deliberately free of React so they can be tested without a DOM. The old file was deleted instead of left behind because leaving a second copy would keep the inline types and auto-compare effect alive, violating both the split and the 250-line rule.
+
+#### Files Affected
+- `frontend/src/features/regulatory/types.ts` - all shared types.
+- `frontend/src/features/regulatory/api.ts` - typed endpoint wrappers and `FormData` builders.
+- `frontend/src/features/regulatory/helpers.ts` - pure filters, labels, and export builders.
+- `frontend/src/features/regulatory/state/RegulatoryProvider.tsx` - context and reducer.
+- `frontend/src/features/regulatory/hooks/*.ts` - provider, watch source, policy, profile, finding, decision, and action hooks.
+- `frontend/src/features/regulatory/components/*.tsx` - one file per visual block plus the workbench container.
+- `frontend/src/features/regulatory/helpers.test.ts` - Vitest coverage.
+- `frontend/src/pages/RegulatoryChanges.tsx` - thin route wrapper.
+- `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx` - removed.
+- `frontend/src/main.tsx` - app-level `RegulatoryProvider`.
+- `frontend/package.json` and `frontend/package-lock.json` - Vitest dependency and test script.
+
+#### Technical Details
+- Compare payload is unchanged: `tenant_id`, `file`, `resolve_unclear`, optional `provider_override`, optional `model_override`.
+- Analyze payload is unchanged: `tenant_id`, `source_label=user_original`, `file`, the four profile fields, optional provider overrides, and optional `comparison_context` built from the trimmed change list.
+- Impact payload is unchanged: `tenant_id`, the four profile fields, optional provider overrides, then exactly one of `use_sample_policy` + `policy_label`, `policy_text` + `policy_label`, or `policy_id`.
+- Watch check payload is unchanged apart from the chosen `source_id`; `async_job` remains `false`.
+- Decision payload is unchanged apart from the real comment: `decision`, `expected_version`, `comment`, and for edits `edited_policy_update` and `edited_remediation_task`. The backend keys read from `decide_regulatory_finding` are `finding`, `redrafted`, and `redraft_skip_reason`.
+- `filterFindings` keeps the original semantics: `review=approved` includes `edited`, specific review values must match exactly, `sampleOnly` consults `is_sample`, and search covers old/new ids, row id, rationale, remediation task, and policy label.
+- Every new file is at or below 250 lines; `RegulatoryProvider.tsx` is the largest at 190 lines.
+
+#### Impact
+The same endpoints, payload field names, classes, and screen order are used. Comparison now happens only after an explicit `Compare` press, watch checks are per source, decisions carry real comments, and redraft outcomes are visible. Results remain in memory when the user leaves `#/regulatory` and returns in the same session. The workbench now depends on `RegulatoryProvider` being present; `main.tsx` provides it.
+
+#### Verification
+- `npx tsc --noEmit` in `frontend/`: passed.
+- `npm test` in `frontend/`: passed, 13 tests.
+- `npm run build` in `frontend/`: passed, 674 modules.
+- `git show HEAD:frontend/src/pages/RegulatoryDocumentAnalyzer.tsx` payload lines were compared field by field with `frontend/src/features/regulatory/api.ts`; the fields and order match.
+- `Select-String` over `frontend/src/features/regulatory/**/*.{ts,tsx}`: no `any` tokens.
+- Not verified: a live browser pass with a real backend, including a real 409 race and a real `budget_exhausted` response.
+
+#### Remaining Issues / Next Steps
+- Pre-existing issue left alone: the Shell's global workspace selector and the workbench's local workspace selector are independent. Changing the top bar does not retarget the workbench until its own selector changes.
+- Pre-existing issue left alone: `#/review`, `#/actions`, `#/evaluation`, and `#/settings` are still placeholders, so the persisted workbench state is only visible on `#/regulatory`.
+- Pre-existing issue left alone: if the shared provider catalog fails to load, the workbench shows only `Auto` and an empty model input; there is no retry button inside the workbench.
+- The CSV builder is tested but not exposed as a button; the existing action export remains Markdown-only, as before.
+- `xlsx` remains in `devDependencies` because `scripts/build-nist-regulatory-data.cjs` requires it.
+
+### Regulatory Workspace Tabs and Full Compare Tab
+
+- Date: 2026-12-14
+- Status: Complete
+
+#### Context
+The regulatory flow was still a single scrolling workbench after the feature split. The product brief asked for a staff landing page with a slim seven-step tracker and six tabs (Overview, Sources, Compare, Client policy, Impact, Summary), reusing the existing endpoints. The Compare tab needed a complete result workflow: upload options, provenance, measured scoring, change-type filters, a paginated table, a row drawer, and guarded CSV export. All figures had to come from real API responses; no invented hours-saved, compliance, or scoring numbers.
+
+#### Changes Made
+- Rebuilt `Workbench.tsx` around `PageHeader`, `Tabs`, and `SevenStepTracker`. The tracker renders the seven product steps (Detect & ingest, Compare, Map, Draft, Verify, Approve, Act) with their fixed actors; Step 2 also shows the AI actor used only for `unclear` pairs.
+- Added the six tabs: Overview (default staff landing), Sources, Compare, Client policy, Impact, Summary. Results still live in `RegulatoryProvider`, so switching tabs does not discard them.
+- Overview: six tiles from real data (findings total, awaiting review, approved or edited, rejected, quote verify rate from the last impact run, unclear changes from the last comparison), a "Last AI run · this session" card, and three lazy ECharts (`OverviewCharts.tsx`) wrapped in `ChartCard`. Every chart has a text summary and table toggle; missing data renders `EmptyState` with the next action. No hours-saved tile was added because no real source figure exists.
+- Extended provider state with `lastRun` (provider, model, input/output tokens, cost, latency, kind, timestamp). `useRegulatoryActions` records it from the real `run` block of `analyze-upload` and `analyze-impact`; the session is reset when the workspace changes.
+- Sources: table with name, framework, type, URI, version label, last checked, last change detected, copyable SHA-256, status chip, and per-row "Check now" plus "Run in background". Added the 6-hour automatic-check explanation, the add-source dialog with backend-mirrored validation (name 2-200, type, URI, private/local URL rejection), and a result banner for new version/no change/queued/error.
+- Compare tab: rebuilt around `POST /v1/regulatory/compare-framework-upload` with `FileDrop` (text PDF/TXT/MD, 12 MB), explicit Compare button, and an options panel for "Let the AI label unclear pairs" plus provider/model pickers. Unavailable providers are disabled with a derived reason ("API key is not configured" or "no local Ollama models detected") because the providers endpoint exposes only `available`, not a reason field. Models come from the selected provider's real `models` list.
+- Compare result provenance: input file name, pages, parsed sections, document type, copyable SHA-256, baseline NIST CSF 1.1 source with version, public URL, and copyable SHA-256, a plain-language algorithm note, and the `model_review` outcome (provider/model/remaining unclear, or an unavailable-provider warning).
+- Compare measured block: precision, recall, true positive, false positive, false negative, gold relationships, and unclear count. Precision and recall both state the sample size ("Scored against N NIST OLIR relationships"). Low recall is shown in a warning note with the unmatched count and guidance to treat the list as a candidate set.
+- Compare changes: count chips for Added, Removed, Changed, Reworded, Renumbered, Split, Merged, and Unclear, each filtering the table. Search, type, classification-source, and unclear-only filters; 50-row pagination; table columns for old/new IDs, type (Reworded says "No action"), similarity number plus bar, `ActorTag` for code/AI, reason, and unclear flag. Row click opens a `Drawer` with old/new text side by side, `WordDiff`, reason, similarity, unclear state, and previous/next navigation across the filtered list. Non-ASCII text uses `dir="auto"`.
+- Added `compareHelpers.ts` for type labels/order, filtering, stable row keys, formula guard, and CSV building. CSV export prefixes a single quote before cells beginning with `=`, `+`, `-`, or `@`, escapes commas/quotes/newlines, prepends a UTF-8 BOM, and exports the filtered rows.
+- Split shared watch types into `watchTypes.ts` and the add-source form into `AddWatchSourceDialog.tsx` so the larger tab files stay below 250 lines. Removed the now-unused `ComparisonPanel`, `UploadPanel`, `PipelineSteps`, `WatchSourceBar`, `ImpactSection`, and `WorkbenchHeader`.
+
+#### Reasoning
+The tab layout keeps the product's seven-step mental model visible while letting staff go directly to the work they need. Reusing the existing provider/reducer and exact request payloads avoids a second source of truth. The Overview deliberately uses only endpoint-backed counts; chart summaries and table toggles keep the visuals accessible without inventing metrics. For Compare, the table is paginated at 50 so a 106-section result does not mount 106 rows at once, and the drawer is rendered only for the selected change. The provider-unavailable reason is derived from `local` + `available` because the backend does not return a reason string; this is honest context, not a fabricated capability.
+
+#### Files Affected
+- `frontend/src/features/regulatory/components/Workbench.tsx` - page header, workspace selector, tracker, tabs, tab wiring.
+- `frontend/src/features/regulatory/components/SevenStepTracker.tsx` - seven-step rail and actor tags.
+- `frontend/src/features/regulatory/components/OverviewTab.tsx` and `OverviewCharts.tsx` - tiles, last-run card, lazy charts, empty states.
+- `frontend/src/features/regulatory/components/SourcesTab.tsx`, `AddWatchSourceDialog.tsx` - source registry, add-source validation, sync/background checks.
+- `frontend/src/features/regulatory/components/CompareTab.tsx`, `CompareOptions.tsx`, `ComparisonHeader.tsx`, `ComparisonMetrics.tsx`, `ComparisonResults.tsx`, `ComparisonChangesTable.tsx`, `ChangeDetailDrawer.tsx` - full Compare workflow.
+- `frontend/src/features/regulatory/components/ClientPolicyTab.tsx`, `ImpactTab.tsx`, `SummaryTab.tsx` - tab containers reusing profile, policy, impact, and analysis components.
+- `frontend/src/features/regulatory/compareHelpers.ts` and `compareHelpers.test.ts` - comparison filtering, CSV guard/export, and tests.
+- `frontend/src/features/regulatory/watchTypes.ts`, `types.ts` - watch type extraction and re-export; impact run metadata and `LastRun` types.
+- `frontend/src/features/regulatory/hooks/useWatchSources.ts` - background checks, structured check notices, add-source errors.
+- `frontend/src/features/regulatory/state/RegulatoryProvider.tsx` and `hooks/useRegulatoryActions.ts` - `lastRun` state and capture.
+- `frontend/src/features/regulatory/api.ts` - `async_job` support, bundled source type, full run typing.
+- `frontend/src/pages/regulatory-changes.css` - tracker, overview, source, compare options, chips, similarity bar, and drawer styles.
+- `frontend/src/features/regulatory/components/ComparisonPanel.tsx` - removed (replaced by the new Compare result components).
+
+#### Technical Details
+- Compare request remains `tenant_id`, `file`, `resolve_unclear`, optional `provider_override` (omitted for `auto`), and optional `model_override`. No endpoint or field name changed.
+- `ImpactResponse.run` is now fully typed (`input_tokens`, `output_tokens`, `cost_usd`, `latency_ms`); `ImpactSummary.verify_rate` is nullable and renders "not reported" when absent.
+- Watch check still posts `{ tenant_id, source_id, async_job }`; background checks render the returned `job_id`, and sync checks render `new_version_detected`, version label, check time, and SHA prefix.
+- The Compare table's pagination is client-side over the in-memory comparison response. CSV exports the filtered set, not only the current page.
+- `lastRun` is intentionally session-only. It is not persisted to the backend and resets on tenant change or reload.
+- Unchanged rows can appear in the table and type filter (the backend can emit `unchanged`), but the eight requested count chips exclude that extra type.
+
+#### Impact
+Staff now land on an Overview that reflects only real findings and current-session runs, can manage sources with sync or queued checks, configure the client context, run impact mapping and review findings, and inspect a full framework comparison without leaving the page. The Compare tab handles large results with pagination and a focused drawer, and its CSV export is safe against spreadsheet formula injection while preserving Bangla text through UTF-8 BOM output. Existing endpoints and payloads remain unchanged.
+
+#### Verification
+- `npx tsc --noEmit` in `frontend/`: passed.
+- `npm test` in `frontend/`: passed, 19 tests (13 existing + 6 comparison helper tests).
+- `npm run build` in `frontend/`: passed, 683 modules.
+- `Select-String` over the feature source found no new `any`.
+- Largest feature file after the split is 233 lines (`types.ts`); all component files are below 250 lines.
+- Not verified: a live browser run against the backend with a real 106-section PDF, real provider outage, and a real 106-row CSV download. The page compiles and the helper behaviour is unit-tested, but visual spacing and focus flow in the drawer still need a manual pass.
+
+#### Remaining Issues / Next Steps
+- The providers endpoint should expose an explicit unavailable reason; until then the UI derives it from `local` and `available`.
+- Overview `lastRun` is session-only by design; persistence would need a backend run-history endpoint.
+- The `Check now` banner reports the check result but does not auto-poll the background job; users refresh the source list after a queued check.
+- Pre-existing: the Shell's global workspace selector and the workbench selector remain independent.
+
+### Client Policy and Summary Tabs
+
+- Date: 2026-12-14
+- Status: Complete
+
+#### Context
+The six-tab workspace had basic Client policy and Summary containers, but they still used a single combined profile/settings grid and a summary renderer with a simple checker bar. The product brief asked the Client policy tab to make the policy source, client profile, shared provider selection, and the upcoming impact run understandable before it starts. The Summary tab had to present the AI result as reviewable evidence: separate English/Bangla DRAFT blocks, verified citations, explicit quality checks with pass/fail words and icons, a full run record, and honest error explanations with a next step. All values had to come from real API responses.
+
+#### Changes Made
+- Rebuilt the Client policy tab around four pieces:
+  - `ClientPolicyForm` with industry, drafting tone, jurisdiction, and preferred output language, plus "Save as workspace default" (PUT `/v1/regulatory/profile`). It explains that the profile changes only the wording of drafts, not the comparison or evidence verdict, and shows save success/error notices.
+  - Shared `ProviderModelPicker` used by both Client policy and Compare. Both tabs bind to the same provider/model state. Unavailable providers stay disabled with the existing derived reason (missing API key, or no local Ollama models).
+  - `PolicySourceCard` reads GET `/v1/regulatory/policies`, groups the labelled SAMPLE policy and workspace policies, supports pasted policy text, shows the selected policy preview, a detected section count, character count, and a warning that SAMPLE data is synthetic.
+  - `WhatWillRun` summary that names the comparison context (change and unclear counts, or the bundled crosswalk when no Compare run exists), the selected policy, the provider/model, the profile, and the four plain-language steps (rank, classify, verify in code, keep DRAFT).
+- Rebuilt the Summary tab and result renderer:
+  - The run button still requires the Compare upload and the existing `analyzeUpload` form still sends `comparison_context` when a comparison exists. The tab now states whether a Compare result will be sent or the server will parse the upload.
+  - English and Bangla summaries are separate DRAFT blocks; the Bangla block uses `lang="bn"` and `dir="auto"`. A dedicated warning says a Bangla-speaking reviewer must approve the text before client use.
+  - Citations render through `QuoteBlock` with document name, source label, page number, and the verified outcome, plus the model's "supports" note. A note states that a failed exact-quote match would block the result, which matches the backend behaviour.
+  - `QualityChecksPanel` renders quote verify rate as verified/total with a percentage, section-ID grounding, safe-language status, metrics-explanation status, and the returned warnings. Each row uses a pass/fail icon and the words "Pass"/"Fail"; the panel has an overall "All checks passed" or "Review needed" state.
+  - `AnalysisRunRecord` shows provider, model, request ID (copyable), input/output tokens, cost, and latency. Local Ollama cost remains `$0.000000 (local)`; missing cost is still "Cost not reported".
+  - `AnalysisErrorPanel` and `errorCopy.ts` translate rate limits, exhausted budgets, provider outages, rejected credentials, unreadable uploads, and rejected model output into a meaning plus a next step. The panel always includes the server detail, a Retry button, and a link to provider settings, so an error never leaves an empty result area.
+- Removed the now-unused `ProfileSettings.tsx`; split new UI into small components so every feature file stays below 250 lines.
+
+#### Reasoning
+The profile describes how drafts should read, so it belongs beside the policy source rather than mixed with provider controls. Provider/model state was already shared in `RegulatoryProvider`; extracting the picker makes that sharing explicit and removes duplicate option logic between Compare and Client policy. The section count is derived from markdown headings or numbered policy items because the policies endpoint returns `body_markdown` but no section-count field; the UI says "Section count not reported" instead of inventing a number. Summary quality rows mirror the exact `quality_checks` payload, including `metrics_explained`, because the backend appends a deterministic metrics note when the model omits it. Error copy is keyed on the documented provider messages because the frontend currently stores the message string, not the HTTP status; the default branch still guarantees a next step.
+
+#### Files Affected
+- `frontend/src/features/regulatory/components/ClientPolicyTab.tsx` - tab layout, shared provider card, policy source, and run summary.
+- `frontend/src/features/regulatory/components/ClientProfileForm.tsx` - profile fields, explanation, save action, notices.
+- `frontend/src/features/regulatory/components/PolicySourceCard.tsx` - grouped policy picker, preview, section/character counts, sample warning.
+- `frontend/src/features/regulatory/components/WhatWillRun.tsx` - plain-language impact-run summary.
+- `frontend/src/features/regulatory/components/ProviderModelPicker.tsx` - shared provider/model controls.
+- `frontend/src/features/regulatory/components/CompareOptions.tsx` - now uses the shared provider/model picker.
+- `frontend/src/features/regulatory/components/SummaryTab.tsx` - file/comparison context, error panel, result states.
+- `frontend/src/features/regulatory/components/AnalysisResult.tsx` - DRAFT blocks, citations, quality checks, Bangla warning, run record.
+- `frontend/src/features/regulatory/components/AnalysisErrorPanel.tsx` - explained error state with retry/settings actions.
+- `frontend/src/features/regulatory/components/QualityChecksPanel.tsx` - pass/fail quality rows and warnings.
+- `frontend/src/features/regulatory/components/AnalysisRunRecord.tsx` - provider/model/request/token/cost/latency record.
+- `frontend/src/features/regulatory/errorCopy.ts` and `errorCopy.test.ts` - error explanation mapping and tests.
+- `frontend/src/features/regulatory/policyHelpers.ts` and `policyHelpers.test.ts` - policy section counting and tests.
+- `frontend/src/features/regulatory/components/ProfileSettings.tsx` - removed.
+- `frontend/src/features/regulatory/components/Workbench.tsx` - new Client policy/Summary props and shared onNavigate wiring.
+- `frontend/src/pages/regulatory-changes.css` - client policy grid, policy preview, run summary, quality rows, citation, run-record, and error styles.
+
+#### Technical Details
+- No endpoint, request field, or response field changed. The Client policy save still calls PUT `/v1/regulatory/profile`; the policy list still comes from GET `/v1/regulatory/policies`; the Summary run still uses the existing multipart `analyze-upload` form.
+- `countPolicySections` counts numbered body items first, then level-2+ markdown headings. It is presentation-only and never alters the policy text sent to the backend.
+- `QualityChecksPanel` treats quotes as passed only when `total_quotes > 0` and `verified_quotes >= total_quotes`, so a missing-citation response is not shown as a pass.
+- The error panel relies on `explainApiError(message)`. Order matters: rate limit, budget, credentials, outage, upload/extraction, schema, then a safe default. Every branch returns `title`, `meaning`, `nextStep`, and `detail`.
+- Summary citations are rendered as verified because the backend's `_validate_result` rejects the whole response when any citation fails exact source matching; the UI does not fabricate per-citation verification state.
+- The shared provider picker disables provider/model controls when Compare has AI labeling off and still shows the catalog's unavailable providers with a reason.
+
+#### Impact
+Staff can now choose the actual policy source and profile, see the SAMPLE badge and preview, understand that provider state is shared with Compare, and read a plain-language description of the impact run before starting it. The Summary tab now reads like an evidence package: DRAFT labels, a Bangla-language warning, real quality checks, verified citations, a complete run record, and actionable error explanations. Large or failed runs no longer leave a blank panel.
+
+#### Verification
+- `npx tsc --noEmit` in `frontend/`: passed.
+- `npm test` in `frontend/`: passed, 26 tests (13 existing, 6 comparison, 3 policy, 4 error-copy).
+- `npm run build` in `frontend/`: passed, 691 modules.
+- Searched feature sources for `any`: no type-level `any` found.
+- Largest feature file is 236 lines (`Workbench.tsx`); all files remain below 250 lines.
+- Not verified: a live browser pass against the backend with a real provider outage, a real rate limit, a real budget rejection, and a real Bangla summary. The copy and error mapping are unit-tested, and the components compile, but visual spacing in the two-column policy/provider layout and the quality rows still needs a manual pass.
+
+#### Remaining Issues / Next Steps
+- `explainApiError` matches on message text because the frontend API client does not preserve the HTTP status in regulatory state. Persisting `ApiError.status` would make the mapping more robust.
+- The policies endpoint still does not return a section count; the UI derives it from markdown and can only say "Section count not reported" for unstructured policies.
+- The provider catalog still has no explicit unavailable-reason field; the UI continues to derive that reason from `local` and `available`.
+
+## Impact tab charts/matrix/table and new Review decision workflow
+
+- Date: 2026-12-14
+- Status: Implemented in the frontend; backend endpoints and payloads unchanged.
+
+### Context
+The Regulatory workspace had six tabs. Compare, Client policy, and Summary were upgraded, but Impact was still a run header plus a flat list of finding cards. There was no dedicated place to make the human Step 6 decision. Findings were visible but could not be approved, edited, or rejected from the seven-tab workspace, even though the backend already persisted decisions with `expected_version`, rejection re-drafting, and append-only audit events.
+
+### Changes Made
+- Added a seventh `Review` tab to `Workbench`, placed between Impact and Summary. Overview remains the default tab. Selecting a row in the Impact findings table stores `selectedFindingId` in `RegulatoryProvider` and opens that finding in Review.
+- Rebuilt Impact around:
+  - `ImpactRunPanel`: policy source and SAMPLE state, profile summary (industry, tone, jurisdiction, language), provider/model context, run button, per-impact-status counts, last summary, and latest finding.
+  - `ImpactSummaryCards`: post-run provider, model, quote verify rate, policy label, SAMPLE badge, English summary, and Bangla action plan in a separate `lang="bn"` DRAFT block.
+  - `ImpactCharts` (lazy ECharts): stacked bars per impact status split by change type, plus a review-state bar chart. Each is inside `ChartCard`, so both charts have a text summary and a chart/table toggle.
+  - `ImpactMatrix`: change-type rows × four impact-status columns with clickable counts, row/column totals, active-cell state, and a clear-filter action. Clicking a count sets `changeType` + `impact` filters.
+  - `ImpactTable`: sortable DataTable with new ID, old ID, change type, impact-status chip, confidence, review state, and policy label. Rows open Review on click or keyboard activation.
+  - `FindingsToolbar`: review-state, impact, change-type, SAMPLE-only, and text-search filters.
+- Added the Review workflow:
+  - Two-column desktop layout (findings rail + detail pane) that stacks on smaller screens. The rail filters by review state, impact status, SAMPLE, and search; rows are sorted lowest confidence first and mark `Needs human review`.
+  - `ReviewDetail`: old → new IDs, change-type chip, regulation and policy quotes with location, policy label and page, DRAFT/SAMPLE badges, impact chip, confidence, rationale, editable-draft summary, Bangla summary, verification note, and collapsed revision history.
+  - Sticky Approve/Edit/Reject bar with disabled controls and a reason when the signed-in user lacks `ai.review`.
+  - `ApproveDialog`: names the reviewer and time that will be recorded, optional comment, and the reminder that approval is not a compliance certification.
+  - `EditFindingDialog`: both draft fields editable, previous values visible through "Show previous version", saved as `edited_policy_update` and `edited_remediation_task`.
+  - `RejectDialog`: rejection comment required at 10+ characters, "Redraft on reject" switch bound to `redraft_on_reject`, and copy explaining that the finding returns for redrafting.
+  - `ReviewHelpDialog` and `useReviewKeyboard`: J/K move through the queue, A/E/R open the matching dialog, and shortcuts are ignored while typing or while a dialog is open.
+  - A success toast plus automatic advance to the next finding after each saved decision, backed by a persistent "Review decision saved" banner so the outcome (including `budget_exhausted`) stays visible after the toast expires.
+  - Version conflicts still send `expected_version`; on 409 the dialog closes and the Review banner shows "Someone else changed this finding" with a Reload findings action.
+  - Both Impact and Review say when the findings list reaches the API cap of 100.
+- Data/type changes:
+  - `FindingFilters` now carries `changeType`; `filterFindings` applies it case-insensitively.
+  - `DecisionPayload` carries `redraft_on_reject`; `useDecision` accepts `redraftOnReject`, returns a `conflict` flag, and keeps a 10-character rejection check.
+  - `RevisionEntry` exposes optional previous policy/task text from the backend history.
+  - `ImpactSummary` carries the policy label; the impact response type now includes `source.policy_file`.
+  - `RegulatoryProvider` stores `selectedFindingId` and a `selectFinding` action.
+- Added `findingReadiness`, `sortForReview`, `reviewStateLabel`, and shared impact/review ordering constants to `helpers.ts`, with tests.
+- Removed the unused legacy `frontend/src/pages/RegulatoryImpactCharts.tsx` and `frontend/src/features/regulatory/components/FindingCard.tsx`.
+- Added responsive Impact/Review styles to `frontend/src/pages/regulatory-changes.css`.
+
+### Reasoning
+The backend already had the complete decision contract (`approve`/`edit`/`reject`, `expected_version`, `edited_policy_update`, `edited_remediation_task`, `redraft_on_reject`, revision history, and audit events). Building the Review surface against that contract avoids API changes and keeps the append-only audit path intact. Permission gating uses `/v1/me` membership permissions because the frontend already receives `permissions` per workspace; the backend still enforces `ai.review`, so a stale client cannot save a decision. The matrix uses the persisted findings rather than the comparison result because Step 3 impact rows are what a reviewer can actually decide. A conflict closes the dialog so the Reload banner is visible instead of hiding behind a modal. The review queue sorts by confidence because low-confidence rows need the most attention; `Needs human review` is marked from the verification note and required-quote rules rather than inferred from the label alone.
+
+### Files Affected
+- `frontend/src/features/regulatory/components/ImpactTab.tsx` - rebuilt run context, summary, charts, matrix, filters, table, export, and cap notice.
+- `frontend/src/features/regulatory/components/ImpactRunPanel.tsx` - policy/profile/provider context and run controls.
+- `frontend/src/features/regulatory/components/ImpactSummaryCards.tsx` - post-run provider/model/verify-rate/SAMPLE summary and Bangla block.
+- `frontend/src/features/regulatory/components/ImpactCharts.tsx` - lazy ECharts stacked-status and review-state charts.
+- `frontend/src/features/regulatory/components/ImpactMatrix.tsx` - clickable change-type × impact matrix.
+- `frontend/src/features/regulatory/components/ImpactTable.tsx` - sortable findings table.
+- `frontend/src/features/regulatory/components/FindingsToolbar.tsx` - shared impact filters.
+- `frontend/src/features/regulatory/components/ReviewTab.tsx` - review queue, active finding, dialogs, toasts, auto-advance, conflict handling.
+- `frontend/src/features/regulatory/components/ReviewFilters.tsx` - review-state/impact/search/SAMPLE filters.
+- `frontend/src/features/regulatory/components/ReviewFindingList.tsx` - ordered review rail with readiness markers.
+- `frontend/src/features/regulatory/components/ReviewDetail.tsx` - regulation/draft panes and sticky decision bar.
+- `frontend/src/features/regulatory/components/ApproveDialog.tsx` - approval confirmation and optional comment.
+- `frontend/src/features/regulatory/components/EditFindingDialog.tsx` - editable draft fields with previous-version toggle.
+- `frontend/src/features/regulatory/components/RejectDialog.tsx` - rejection comment validation and redraft switch.
+- `frontend/src/features/regulatory/components/ReviewHelpDialog.tsx` - keyboard shortcut help.
+- `frontend/src/features/regulatory/hooks/useReviewKeyboard.ts` - J/K/A/E/R handling with typing/dialog guards.
+- `frontend/src/features/regulatory/hooks/useDecision.ts` - redraft flag, 409 conflict flag, 10-character rejection check.
+- `frontend/src/features/regulatory/helpers.ts` and `helpers.test.ts` - change-type filter, readiness, review ordering, labels, and tests.
+- `frontend/src/features/regulatory/state/RegulatoryProvider.tsx` - `selectedFindingId` and `selectFinding`.
+- `frontend/src/features/regulatory/types.ts` - `FindingFilters.changeType`, `DecisionPayload.redraft_on_reject`, previous revision fields, impact policy label.
+- `frontend/src/features/regulatory/components/Workbench.tsx` - Review tab, permission state, selected-finding navigation, new Impact props.
+- `frontend/src/pages/regulatory-changes.css` - Impact matrix/charts/summary and Review two-column/dialog/keyboard styles.
+- `frontend/src/pages/RegulatoryImpactCharts.tsx` and `frontend/src/features/regulatory/components/FindingCard.tsx` - removed as unused.
+- `product_update.md` - this entry.
+
+### Technical Details
+- Impact decision calls still go to `POST /v1/regulatory/findings/{finding_id}/decision`; the frontend now sends `redraft_on_reject` only for rejections. The backend defaults it to `true` and returns `redrafted` plus `redraft_skip_reason`.
+- The backend stores revision entries with `previous_policy_update` and `previous_remediation_task`. `EditFindingDialog` walks revision history backwards and shows the most recent previous text.
+- `filterFindings` compares change types case-insensitively because persisted `change_type` values can be labelled strings such as `Changed / relocated`, not only the seven lowercase identifiers.
+- `findingReadiness` treats `needs_human_review` as always needing review; `evidence_found` and `conflict` rows also need a surviving policy quote. `evidence_missing` can be ready with only a regulation quote because the missing policy evidence is the finding itself.
+- The matrix filter and the Review rail filters are independent state. A row opened from Impact keeps `selectedFindingId`, so Review focuses that finding unless a filter hides it.
+- Rejections are still saved when `redraft_on_reject` is true but the AI budget is exhausted; the UI displays `budget_exhausted` in the toast. With the `mock` provider the backend intentionally does not re-draft, so the toast reports that the draft was not re-generated.
+- The findings list is capped at 100 server-side; the UI explains the cap only when it actually sees 100 rows.
+
+### Impact
+Reviewers can now see the mapping evidence, the DRAFT policy amendment, and the remediation task in one place, then approve, edit, or reject with an audit-safe payload. Non-reviewer roles get a read-only view instead of a failed request. Impact is now a working analysis surface with a matrix, charts, and a filterable findings table rather than a flat card list.
+
+### Verification
+- `npx tsc --noEmit` in `frontend/`: passed.
+- `npm test` in `frontend/`: passed, 32 tests across 4 files.
+- `npm run build` in `frontend/`: passed, 704 modules.
+- Searched the regulatory feature sources for `any`: no type-level `any` found.
+- Not verified: a live browser pass with a real provider, a real 409 version conflict between two sessions, a real rejection re-draft, and the `budget_exhausted` path. The JSX compiles, the readiness/filter/decision helpers are unit-tested, and the backend contract was checked by reading `regulatory.py`.
+
+### Remaining Issues / Next Steps
+- The Review rail does not paginate; it shows the same 100-row API window as Impact and relies on the cap notice.
+- Keyboard shortcuts do not include a direct "open next needs-review item" command; J/K follows the current filtered order.
+- The frontend permission check uses the cached `/v1/me` permissions. If a role changes during a session, the server still returns 403/404 and the error banner explains the failure, but the buttons remain enabled until the next `/me` refresh.
+- A manual visual pass is still needed for the chart/table toggles, the sticky bar on small screens, and Bangla text wrapping in the detail pane.

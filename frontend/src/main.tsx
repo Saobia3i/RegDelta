@@ -6,6 +6,7 @@ import { MeCtx, Skeleton, ToastHost, go, useRoute, type Me } from "./ui";
 import Login from "./pages/Login";
 import { ErrorBoundary } from "./app/ErrorBoundary";
 import { RegulatoryWorkspaceProvider } from "./app/RegulatoryWorkspaceContext";
+import { RegulatoryProvider } from "./features/regulatory/state/RegulatoryProvider";
 import { Shell } from "./app/Shell";
 import { Routes } from "./app/routes";
 
@@ -55,11 +56,13 @@ function App() {
     return (
       <MeCtx.Provider value={localMe}>
         <RegulatoryWorkspaceProvider me={localMe}>
-          <Shell me={localMe}>
-            <ErrorBoundary resetKey={r.join("/")}>
-              <Routes me={localMe} />
-            </ErrorBoundary>
-          </Shell>
+          <RegulatoryProvider>
+            <Shell me={localMe}>
+              <ErrorBoundary resetKey={r.join("/")}>
+                <Routes me={localMe} />
+              </ErrorBoundary>
+            </Shell>
+          </RegulatoryProvider>
         </RegulatoryWorkspaceProvider>
       </MeCtx.Provider>
     );
@@ -97,11 +100,13 @@ function App() {
   return (
     <MeCtx.Provider value={me}>
       <RegulatoryWorkspaceProvider me={me}>
-        <Shell me={me}>
-          <ErrorBoundary resetKey={r.join("/")}>
-            <Routes me={me} />
-          </ErrorBoundary>
-        </Shell>
+        <RegulatoryProvider>
+          <Shell me={me}>
+            <ErrorBoundary resetKey={r.join("/")}>
+              <Routes me={me} />
+            </ErrorBoundary>
+          </Shell>
+        </RegulatoryProvider>
       </RegulatoryWorkspaceProvider>
     </MeCtx.Provider>
   );
