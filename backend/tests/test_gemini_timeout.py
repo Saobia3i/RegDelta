@@ -10,7 +10,12 @@ from RegDelta_ops.config import ConfigError, Settings, get_settings
 
 def test_provider_timeout_can_be_configured(monkeypatch):
     monkeypatch.setenv("RegDelta_AI_TIMEOUT_S", "17")
-    assert get_settings().ai_timeout_s == 17
+    monkeypatch.setenv("RegDelta_AI_PROVIDER", "ollama")
+    monkeypatch.setenv("RegDelta_REGULATORY_WATCH_DIR", "/tmp/regulatory-watch")
+    settings = get_settings()
+    assert settings.ai_timeout_s == 17
+    assert settings.ai_provider == "ollama"
+    assert settings.regulatory_watch_dir == "/tmp/regulatory-watch"
     monkeypatch.setenv("RegDelta_AI_TIMEOUT_S", "0")
     with pytest.raises(ConfigError, match="RegDelta_AI_TIMEOUT_S"):
         get_settings()

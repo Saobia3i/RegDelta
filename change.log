@@ -1,0 +1,92 @@
+# RegDelta Change Log
+
+Date: 2026-12-06
+Scope: Full regulatory workflow upgrade (Steps 1–6), multi-provider AI routing with automatic failover, security hardening, persistent client profiles & revision history, regulatory safety evals, and frontend workbench polish.
+
+---
+
+## 1. Multi-Provider AI Routing & Automatic Failover
+- **`backend/tensor_ops/config.py`**
+  - Added per-provider model settings: `anthropic_model` (`RegDelta_ANTHROPIC_MODEL`), `openrouter_model` (`RegDelta_OPENROUTER_MODEL`), `gemini_model` (`RegDelta_GEMINI_MODEL`).
+  - Added ordered fallback chain setting: `ai_fallback_chain` (`RegDelta_AI_FALLBACK_CHAIN`).
+  - Added Step 1 watched folder configuration: `regulatory_watch_dir` (`RegDelta_REGULATORY_WATCH_DIR`).
+- **`backend/tensor_ops/ai/provider.py`**
+  - Reduced default Ollama `/api/tags` probe timeout to `1.5s` and added `list_ollama_chat_models()`.
+  - Implemented `FallbackChainProvider` to fail over automatically across configured providers on transient errors (`429`, `502`, `503`, `504`).
+  - Added `_model_for_provider()`, `_build_single_cloud_provider()`, `resolve_cloud_fallbacks()`, and `describe_available_providers()` so each provider uses its own valid model ID and the UI can display available providers/models without exposing credentials.
+  - Added per-request `provider_override` and `model_override` support to `get_provider()`.
+- **`.env.example`**
+  - Documented `RegDelta_AI_FALLBACK_CHAIN`, `RegDelta_OPENROUTER_MODEL`, `RegDelta_GEMINI_MODEL`, `RegDelta_ANTHROPIC_MODEL`, and `RegDelta_REGULATORY_WATCH_DIR`.
+
+## 2. Step 1 — Autonomous Regulatory Version Detection & Security Hardening
+- **`backend/tensor_ops/models.py` & `backend/migrations/versions/0004_regulatory_workflow.py`**
+  - Added tenant-scoped, PostgreSQL RLS-protected `regulatory_watch_sources` table (`RegulatoryWatchSource`).
+- **`backend/tensor_ops/services/regulatory_watch.py`**
+  - Implemented `check_watch_source()` and `ensure_default_watch_source()` supporting `bundled`, `folder`, and `url` sources with SHA-256 diffing against `last_sha256` and append-only `audit_events` logging.
+  - Added SSRF defense (`validate_watch_url()`) blocking non-HTTP(S) schemes and hosts resolving to loopback, private, link-local, multicast, reserved, or unspecified IP ranges.
+  - Added path-traversal defense (`_resolve_watch_folder_target()`) ensuring folder watch paths remain strictly inside `RegDelta_REGULATORY_WATCH_DIR`.
+- **`backend/tensor_ops/jobs/handlers.py` & `backend/tensor_ops/jobs/worker.py`**
+  - Registered `@handler("regulatory_watch")` in the durable Postgres job queue.
+  - Added periodic 6-hour `regulatory_watch` scheduling in `worker.py` with hourly idempotency keys.
+- **`backend/tensor_ops/api/routers/regulatory.py`**
+  - Added `GET /v1/regulatory/watch-sources`, `POST /v1/regulatory/watch-sources`, and `POST /v1/regulatory/watch-sources/check`.
+  - Wired `get_scanner().scan(data)` into `_extract()` so all uploaded regulatory files are malware-scanned before parsing.
+
+## 3. Step 2 — Deterministic + LLM-Assisted Diff Engine
+- **`backend/tensor_ops/services/regulatory_compare.py`**
+  - Preserved deterministic `compare_frameworks()` baseline (`Precision: 56.0%`, `Recall: 18.06%`, `TP: 28`, `FP: 22`, `FN: 127`, `Unclear: 14`, `Predicted: 50`) with zero score contamination from the 211-row NIST OLIR crosswalk.
+  - Added `resolve_unclear_matches()` to send only borderline `unclear` pairs to the AI model, recording `classification_source="model"` and recomputing `counts` and `metrics["unclear_count"]`.
+- **`backend/tensor_ops/api/routers/regulatory.py`**
+  - Added optional `resolve_unclear`, `provider_override`, and `model_override` parameters to `POST /v1/regulatory/compare-framework-upload`.
+
+## 4. Steps 3–5 — Client Policy Mapping, Profile-Aware Drafting, AI Summary #2 & Verifier
+- **`backend/tensor_ops/models.py` & `backend/migrations/versions/0004_regulatory_workflow.py`**
+  - Added tenant-scoped, RLS-protected `tenant_regulatory_profiles` table (`TenantRegulatoryProfile`) for persistent client profile defaults.
+- **`backend/tensor_ops/api/routers/regulatory.py`**
+  - Added `GET /v1/regulatory/ai-providers`, `GET/PUT /v1/regulatory/profile`, and `GET /v1/regulatory/policies` (listing workspace `Policy` records plus visibly labelled `SAMPLE` `Sample-Client-Access-Policy.md`).
+  - Added heading-aware `_split_policy_sections()` for section-level policy provenance.
+  - Added `_generate_with_failover()` so `/v1/regulatory/analyze-impact` and Step 6 `reject -> redraft` automatically fail over across configured cloud providers on transient `429`/`503`/`504` errors.
+  - Upgraded `/v1/regulatory/analyze-impact` to accept client profile fields (`client_industry`, `policy_tone`, `jurisdiction`, `preferred_language`), verify both `regulation_quote` and `policy_quote` verbatim, compute `quote_verify_rate`, auto-abstain low-confidence (`< 0.55`) or zero-quote items to `needs_human_review`, and persist findings in `regulatory_findings`.
+  - Added deterministic AI Summary Checker (`_check_summary_quality()`) verifying quotes, section-ID grounding, natural-language metrics coverage, and safe language (detecting and sanitizing both English and Bangla prohibited compliance/certification claims).
+
+## 5. Step 6 — Persistent Human Approval & Rejection Loop (and External Action Scope)
+- **`backend/tensor_ops/models.py` & `backend/migrations/versions/0004_regulatory_workflow.py`**
+  - Added tenant-scoped, RLS-protected `regulatory_findings` table (`RegulatoryFinding`) with `revision_history` (JSONB) and zero external issue-tracker columns.
+- **`backend/tensor_ops/api/routers/regulatory.py`**
+  - Added `GET /v1/regulatory/findings` and `POST /v1/regulatory/findings/{finding_id}/decision` supporting persistent `approve`, `edit`, and `reject` (comment required, records before/after `revision_history`, logs append-only `audit_events`, and re-triggers Step 4 drafting on rejection).
+- **`backend/tensor_ops/connectors/github.py`**
+  - Confirmed strictly read-only (`validate_connection`, `health_check`, `sync` only); external GitHub issue creation is explicitly out of scope and completely removed.
+
+## 6. Frontend Workbench, Lazy ECharts, Guardrails & Safe Wording
+- **`frontend/src/api.ts`**
+  - Added `api.putJson()` helper for JSON PUT requests (`/v1/regulatory/profile`).
+- **`frontend/src/pages/RegulatoryDocumentAnalyzer.tsx`**
+  - Wired Step 1 watched-source bar with inline "+ Add watch source" registration and "Check watched source now".
+  - Added AI provider/model selector, persistent Client Profile controls ("Save profile defaults"), and Step 2 `resolve_unclear` toggle.
+  - Added AI Summary Checker verification bar, `DRAFT` (`--warning`) and `SAMPLE` (`--brand-red-text`) badges, Bangla `lang="bn"` with `Noto Sans Bengali` at `1.75×` line-height, and lazy-loaded Apache ECharts (`RegulatoryAnalyticsCharts` and `RegulatoryImpactCharts`).
+  - Wired Steps 3–6 policy impact mapping, Findings filter/search bar (`review_state`, `impact_status`, `SAMPLE only`, search query), collapsible revision history, persistent **Approve · Edit · Reject** controls (in `design.md` left-to-right order), and local Markdown action export for approved items.
+- **`frontend/src/pages/RegulatoryAnalyticsCharts.tsx`**
+  - Replaced hard-coded `"Gemini"` labels with provider-agnostic labels.
+- **`frontend/src/pages/Assurance.tsx`**
+  - Replaced `"Not Compliant"` with `"Not Met"` in the CSV import column hint (0 remaining `"compliant"`/`"certified"` UI claims across `frontend/src/`).
+- **`frontend/src/pages/regulatory-changes.css`**
+  - Added design-token styles for `.rd-draft-pill`, `.rd-sample-pill`, `.rd-watch-bar`, `.rd-profile-grid`, `.rd-checker-bar`, `.rd-filter-bar`, `.rd-review-actions`, `.rd-edit-box`, `.rd-revision-list`, Bangla `1.75×` line-height, and accessible focus rings (`0 0 0 3px rgba(227,20,28,0.45)`).
+
+## 7. Tests, Evals & Documentation
+- **`backend/tests/test_regulatory_workflow.py`**
+  - Added unit tests for `FallbackChainProvider`, per-provider cloud fallbacks, Step 2 `resolve_unclear_matches`, AI Summary Checker (English + Bangla sanitization & metrics addendum), `_split_policy_sections`, SSRF & folder traversal guards, and `_generate_with_failover`, plus PostgreSQL integration tests for Steps 1–6.
+- **`backend/evals/run_evals.py`**
+  - Added `_run_regulatory_guardrail_checks()` (`regulatory_guardrails` safety threshold = `1.0`).
+- **`product_update.md`**
+  - Documented all upgrades, cleanup decisions, affected files, and verification results.
+
+---
+
+## Verification Summary
+- `pytest --noconftest` unit tests: **14 passed**
+- `python -m evals.run_evals`: **Passed** (`output_validity=1.0`, `citation_validity=1.0`, `adversarial_rejection=1.0`, `regulatory_guardrails=1.0`)
+- NIST OLIR lexical baseline: **Passed** (`Precision: 56.0%`, `Recall: 18.06%`, `TP: 28`, `FP: 22`, `FN: 127`, `Unclear: 14`, `Predicted: 50`)
+- `ruff check` on all modified Python files: **0 errors**
+- `npm run build` in `frontend/`: **Passed** (`tsc --noEmit` + Vite production build with lazy ECharts chunks)
+- Repo-wide check for `create_github_issue` / `create-github-issue` / `GITHUB_ISSUES`: **0 references**
+- Frontend safe-wording scan for `compliant` / `certified`: **0 matches**

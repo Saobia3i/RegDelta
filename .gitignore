@@ -13,3 +13,5 @@ frontend/dist/
 *.env.local
 .neon
 node_modules/
+repomix-output.*
+repomix.config.json
