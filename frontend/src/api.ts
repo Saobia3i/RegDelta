@@ -33,6 +33,7 @@ export const api = {
   post: <T = any>(p: string, b: unknown = {}) => req<T>("POST", p, b),
   patch: <T = any>(p: string, b: unknown) => req<T>("PATCH", p, b),
   put: <T = any>(p: string, data: Blob) => req<T>("PUT", p, undefined, data),
+  putJson: <T = any>(p: string, b: unknown) => req<T>("PUT", p, b),
   form: <T = any>(p: string, f: FormData) => req<T>("POST", p, undefined, f),
 };
 

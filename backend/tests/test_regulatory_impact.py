@@ -26,7 +26,7 @@ def test_policy_impact_review_counts_follow_returned_classifications(api, monkey
 
     settings = replace(regulatory.get_settings(), ai_provider="gemini")
     monkeypatch.setattr(regulatory, "get_settings", lambda: settings)
-    monkeypatch.setattr(regulatory, "get_provider", ReviewedModel)
+    monkeypatch.setattr(regulatory, "get_provider", lambda **_options: ReviewedModel())
     reply = api.ok(
         "lead", "POST", "/v1/regulatory/analyze-impact",
         data={"tenant_id": str(api.ids["acme"]), "policy_text": "Review access permissions every quarter."},
