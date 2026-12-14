@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import {
   buildApprovedCsv,
   buildApprovedMarkdown,
@@ -7,8 +7,10 @@ import {
   escapeCsv,
   filterFindings,
   findingReadiness,
+  hasUnverifiedSummaryItems,
   sortForReview,
   statusLabel,
+  summaryWithheld,
 } from "./helpers";
 import type { DecisionResult, FindingRecord } from "./types";
 
@@ -28,7 +30,7 @@ function finding(overrides: Partial<FindingRecord> = {}): FindingRecord {
     verification_note: "Both quotes verified.",
     draft_policy_update: "Update the access review policy.",
     remediation_task: "Review access control evidence.",
-    bangla_summary: "নীতিমালা হালনাগাদ করুন।",
+    bangla_summary: "Sample summary",
     policy_label: "SAMPLE Client Access Policy",
     is_sample: true,
     review_state: "draft",
@@ -226,5 +228,33 @@ describe("decision outcome text", () => {
     expect(
       describeDecision("reject", { ...baseResult, redraft_skip_reason: "provider_error" })
     ).toContain("not re-generated");
+  });
+});
+
+describe("document summary evidence", () => {
+  it("detects when a summary was withheld or has unverified evidence", () => {
+    expect(
+      summaryWithheld({
+        summary: null,
+        bangla_summary: null,
+        summary_evidence: { citation_ids: [], needs_human_review: true, unverified_pages: [2] },
+        key_actions: [],
+        citations: [],
+        needs_human_review: true,
+      })
+    ).toBe(true);
+
+    expect(
+      hasUnverifiedSummaryItems({
+        summary: "ok",
+        bangla_summary: "ok",
+        summary_evidence: { citation_ids: ["C1"], needs_human_review: false, unverified_pages: [] },
+        key_actions: [
+          { action: "A", owner_suggestion: "Owner", citation_ids: ["C2"], needs_human_review: true, unverified_pages: [3] },
+        ],
+        citations: [{ id: "C1", page: 1, quote: "q", supports: "s" }],
+        needs_human_review: true,
+      })
+    ).toBe(true);
   });
 });

@@ -30,6 +30,22 @@ describe("analysis error explanations", () => {
     );
   });
 
+  it("explains when no cited quotes could be verified", () => {
+    const copy = explainApiError(
+      "The AI returned a draft, but none of its cited quotes could be verified. The draft was withheld."
+    );
+    expect(copy.title).toBe("Model output rejected");
+    expect(copy.nextStep).toMatch(/retry|provider|model/i);
+  });
+
+  it("explains CSF parse/structure validation errors as document-read issues", () => {
+    const copy = explainApiError(
+      "Duplicate CSF 2.0 section IDs include PR.AA-01. No comparison was generated."
+    );
+    expect(copy.title).toBe("Document could not be read");
+    expect(copy.nextStep).toMatch(/csf 2\.0|upload/i);
+  });
+
   it("always returns a next step, even for an unknown error", () => {
     const copy = explainApiError("");
     expect(copy.title).toBe("Analysis did not complete");

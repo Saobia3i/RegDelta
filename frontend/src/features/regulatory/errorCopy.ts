@@ -68,21 +68,30 @@ export function explainApiError(message: string): ApiErrorCopy {
     };
   }
 
-  if (/selectable text|ocr|supported uploads|text-based|\b413\b|\b415\b|characters/.test(text)) {
+  if (
+    /selectable text|ocr|supported uploads|text-based|duplicate csf|subcategories could be extracted|did not yield the complete expected csf|only .*csf|\b413\b|\b415\b|\b422\b|characters/.test(
+      text
+    )
+  ) {
     return {
       title: "Document could not be read",
-      meaning: "The uploaded file is not a supported text PDF, TXT, or Markdown document, or it exceeds the extraction limit.",
+      meaning:
+        "The uploaded file could not be parsed as a supported, complete regulatory document, or it exceeded the extraction limit.",
       nextStep:
-        "Upload a text-based PDF, TXT, or Markdown file in the Compare tab and run the summary again. Scanned-image OCR is not enabled.",
+        "Upload a text-based PDF, TXT, or Markdown file with the expected CSF 2.0 sections and try again. Scanned-image OCR is not enabled.",
       detail,
     };
   }
 
-  if (/did not match|schema|invalid output|could not be safely interpreted|\b502\b/.test(text)) {
+  if (
+    /none of its cited quotes could be verified|did not match|schema|invalid output|could not be safely interpreted|\b502\b/.test(
+      text
+    )
+  ) {
     return {
       title: "Model output rejected",
       meaning:
-        "The model response failed RegDelta's schema or exact-quote checks, so it was discarded instead of showing an unverified draft.",
+        "The model response failed RegDelta's schema or exact-quote checks, or none of its citations could be verified, so it was discarded instead of showing an unverified draft.",
       nextStep:
         "Press Retry. If it repeats, switch provider or model in the Client policy tab, or shorten the uploaded document.",
       detail,

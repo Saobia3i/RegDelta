@@ -114,7 +114,7 @@ export function Workbench() {
 
       <SevenStepTracker
         comparisonDone={!!state.comparison}
-        analysisDone={!!state.analysis}
+        analysis={state.analysis}
         findingsCount={state.findings.length}
         approvedCount={approvedCount}
         hasFile={!!state.file}

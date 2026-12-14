@@ -1,6 +1,7 @@
 import type {
   DecisionKind,
   DecisionResult,
+  DocumentResult,
   FindingFilters,
   FindingRecord,
   FrameworkComparison,
@@ -312,4 +313,15 @@ export function describeDecision(decision: DecisionKind, result: DecisionResult)
     return "Rejected. Re-draft skipped because the AI budget is exhausted.";
   }
   return "Rejected. The draft was not re-generated.";
+}
+
+export function hasUnverifiedSummaryItems(result: DocumentResult["result"]): boolean {
+  return (
+    result.summary_evidence.needs_human_review ||
+    result.key_actions.some((action) => action.needs_human_review)
+  );
+}
+
+export function summaryWithheld(result: DocumentResult["result"]): boolean {
+  return result.summary === null;
 }

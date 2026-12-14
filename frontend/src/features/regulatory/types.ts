@@ -61,13 +61,32 @@ export interface QualityChecks {
   warnings: string[];
 }
 
+export interface Citation {
+  id: string;
+  page: number;
+  quote: string;
+  supports: string;
+}
+
+export interface ItemEvidence {
+  citation_ids: string[];
+  needs_human_review: boolean;
+  unverified_pages: number[];
+}
+
+export interface SummaryAction extends ItemEvidence {
+  action: string;
+  owner_suggestion: string;
+}
+
 export interface DocumentResult {
   result: {
-    summary: string;
-    bangla_summary: string;
-    draft_policy_update?: string;
-    key_actions: { action: string; owner_suggestion: string }[];
-    citations: { page: number; quote: string; supports: string }[];
+    summary: string | null;
+    bangla_summary: string | null;
+    summary_evidence: ItemEvidence;
+    draft_policy_update?: string | null;
+    key_actions: SummaryAction[];
+    citations: Citation[];
     needs_human_review: boolean;
   };
   quality_checks?: QualityChecks;

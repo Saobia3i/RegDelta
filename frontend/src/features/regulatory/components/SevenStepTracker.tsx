@@ -1,8 +1,9 @@
-import { ActorTag, type ActorKind } from "../../../components";
+﻿import { ActorTag, type ActorKind } from "../../../components";
+import type { DocumentResult } from "../types";
 
 interface SevenStepTrackerProps {
   comparisonDone: boolean;
-  analysisDone: boolean;
+  analysis: DocumentResult | null;
   findingsCount: number;
   approvedCount: number;
   hasFile: boolean;
@@ -20,13 +21,18 @@ interface TrackerStep {
 
 export function SevenStepTracker({
   comparisonDone,
-  analysisDone,
+  analysis,
   findingsCount,
   approvedCount,
   hasFile,
   watchedSha,
 }: SevenStepTrackerProps) {
   const mapped = findingsCount > 0;
+  const analysisDone = !!analysis;
+  const hasUnverifiedItems =
+    !!analysis &&
+    (analysis.result.summary_evidence.needs_human_review ||
+      analysis.result.key_actions.some((action) => action.needs_human_review));
   const drafted = Boolean(analysisDone || mapped);
 
   const steps: TrackerStep[] = [
@@ -56,15 +62,15 @@ export function SevenStepTracker({
       n: "04",
       label: "Draft",
       actor: "ai",
-      detail: "Policy text, fix tasks, Bangla",
-      state: drafted ? "done" : "ready",
+      detail: analysisDone && !analysis.result.summary ? "Summary withheld; evidence unverified" : "Policy text, fix tasks, Bangla",
+      state: analysisDone && !analysis.result.summary ? "partial" : drafted ? "done" : "ready",
     },
     {
       n: "05",
       label: "Verify",
       actor: "verifier",
-      detail: "Exact-quote check in code",
-      state: drafted ? "done" : "ready",
+      detail: hasUnverifiedItems ? "Some cited evidence could not be verified" : "Exact-quote check in code",
+      state: hasUnverifiedItems ? "partial" : drafted ? "done" : "ready",
     },
     {
       n: "06",
@@ -85,7 +91,7 @@ export function SevenStepTracker({
   return (
     <section className="rd-step-rail" aria-label="Regulatory seven-step workflow and fixed actors">
       <div className="rd-step-rail__head">
-        <span className="rd-kicker">Seven-step workflow · fixed actor per step</span>
+        <span className="rd-kicker">Seven-step workflow - fixed actor per step</span>
         <span className="rd-step-rail__note">No external action runs before human approval.</span>
       </div>
       <ol className="rd-step-rail__list">
