@@ -1006,3 +1006,43 @@ Rechecked on 2026-12-14. Current main already refreshes these totals. The confli
 #### Remaining Issues / Next Steps
 
 Review the results when this existing endpoint is wired into a future user-facing workflow.
+
+### Require evidence samples for recorded control tests
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+A manual test with zero samples could be recorded as a pass. Spreadsheet preview also accepted zero or missing samples and negative deviations, including rows that could fail when the import was applied.
+
+#### Changes Made
+
+Share sample-count validation between manual test recording and spreadsheet import. Invalid import rows are reported by row number so usable rows can still be applied.
+
+#### Reasoning
+
+A recorded test requires actual samples. Preview and apply should agree on which rows are usable.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/assurance.py` shares sample-count validation across both workflows.
+- `backend/tests/test_assurance_sample_counts.py` verifies manual rejection and matching preview and apply results.
+
+#### Technical Details
+
+Accept positive samples and deviations between zero and the sample count. Numeric conversion errors are treated as row errors during import.
+
+#### Impact
+
+New zero-sample results are rejected. The change applies to new submissions and imports.
+
+#### Verification
+
+Both new API cases and the existing exception workflow case passed, along with backend lint.
+
+Rechecked on 2026-12-14 after resolving the changelog conflict with main. Both zero-sample regression tests and backend lint passed.
+
+#### Remaining Issues / Next Steps
+
+Existing historical records and ambiguity between multiple controls mapped to one standard reference are separate issues.
