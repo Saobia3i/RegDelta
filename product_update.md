@@ -966,3 +966,43 @@ Rechecked on 2026-12-14 after resolving the conflicts with main. The workbench r
 #### Remaining Issues / Next Steps
 
 Mixed verification and complete rejection were exercised with scripted model output because the live Gemini smoke run returned fully verified citations.
+
+### Keep policy impact review counts consistent
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+Policy impact can reclassify a code-flagged ambiguous pair. The response included the updated row but still displayed the original count of ambiguous pairs.
+
+#### Changes Made
+
+Recompute change-type counts and the remaining unclear count from the final rows after model-assisted classification.
+
+#### Reasoning
+
+Consumers can use the returned counts to summarize the returned rows. Precision and recall still describe the same deterministic section relationships.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` refreshes policy-impact aggregates.
+- `backend/tests/test_regulatory_impact.py` exercises the policy-impact API after a scripted reclassification.
+
+#### Technical Details
+
+The model remains limited to previously unclear pairs. Reclassification updates labels, so the comparison's matched section IDs and relationship metrics stay stable.
+
+#### Impact
+
+The API now reports the number of items that still need classification review.
+
+#### Verification
+
+Reproduced the stale count before changing the code. The focused API test and backend lint passed. The test verifies that an attempted relabel of an already decided pair is ignored and relationship metrics remain consistent.
+
+Rechecked on 2026-12-14. Current main already refreshes these totals. The conflict resolution retains its existing implementation and adds only regression coverage. Seven policy-impact tests passed.
+
+#### Remaining Issues / Next Steps
+
+Review the results when this existing endpoint is wired into a future user-facing workflow.
