@@ -224,6 +224,196 @@ def test_anthropic_adapter_uses_structured_outputs(monkeypatch):
     assert res.data == {"ok": True} and res.request_id == "msg_1"
 
 
+def test_ollama_provider_structured_output_and_model_selection(monkeypatch):
+    import httpx
+    from RegDelta_ops.ai import provider as prov
+    from RegDelta_ops.config import Settings
+
+    captured: dict[str, Any] = {}
+
+    class FakeResp:
+        def __init__(self, body: dict[str, Any]) -> None:
+            self._body = body
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, Any]:
+            return self._body
+
+    def fake_get(url: str, timeout: float = 2.0):
+        assert url == "http://localhost:11434/api/tags"
+        return FakeResp({
+            "models": [
+                {"name": "nomic-embed-text:latest"},
+                {"name": "llama3.2:latest"},
+                {"name": "qwen3.5:9b"},
+                {"name": "gemma4:12b"},
+            ]
+        })
+
+    def fake_post(url: str, json: dict[str, Any], timeout: int = 120):
+        captured["url"] = url
+        captured["payload"] = json
+        return FakeResp({
+            "model": "gemma4:12b",
+            "message": {"role": "assistant", "content": '{"ok": true}'},
+            "prompt_eval_count": 120,
+            "eval_count": 45,
+        })
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "post", fake_post)
+    set_provider_override(None)
+
+    s = Settings(ai_provider="ollama", ollama_base_url="http://localhost:11434", ollama_model=None)
+    p = prov.get_provider(s)
+    assert isinstance(p, prov.OllamaProvider)
+    assert p.name == "ollama"
+    assert p.model == "gemma4:12b"  # preferred over llama3.2 and ignores nomic-embed-text
+
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    res = p.generate_structured(Request("regulatory_document_summary", "sys", "user", schema, {}, 500))
+    assert captured["url"] == "http://localhost:11434/api/chat"
+    assert captured["payload"]["format"] == schema
+    assert captured["payload"]["stream"] is False
+    assert res.provider == "ollama"
+    assert res.model == "gemma4:12b"
+    assert res.data == {"ok": True}
+    assert res.cost(s) == 0.0
+    assert res.input_tokens == 120 and res.output_tokens == 45
+
+
+@pytest.mark.parametrize("failure_mode", ["unreachable", "embedding_only", "empty_models"])
+def test_ollama_falls_back_to_cloud_provider_when_unavailable(monkeypatch, failure_mode):
+    import httpx
+    from RegDelta_ops.ai import provider as prov
+    from RegDelta_ops.config import Settings
+
+    class FakeResp:
+        def __init__(self, body: dict[str, Any]) -> None:
+            self._body = body
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, Any]:
+            return self._body
+
+    def fake_get(url: str, timeout: float = 2.0):
+        if failure_mode == "unreachable":
+            raise httpx.ConnectError("Connection refused")
+        if failure_mode == "embedding_only":
+            return FakeResp({"models": [{"name": "nomic-embed-text:latest"}]})
+        return FakeResp({"models": []})
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    set_provider_override(None)
+
+    s = Settings(
+        ai_provider="ollama",
+        ollama_base_url="http://localhost:11434",
+        openrouter_api_key="or-test-key",
+        ai_model="anthropic/claude-3.5-sonnet",
+    )
+    p = prov.get_provider(s)
+    assert isinstance(p, prov.OpenRouterProvider)
+    assert p.name == "openrouter"
+    assert p.model == "anthropic/claude-3.5-sonnet"
+
+
+def test_ollama_runtime_connection_error_falls_back_to_cloud_provider(monkeypatch):
+    import httpx
+    from RegDelta_ops.ai import provider as prov
+    from RegDelta_ops.config import Settings
+
+    class FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, Any]:
+            return {"models": [{"name": "qwen3.5:9b"}]}
+
+    def fake_get(url: str, timeout: float = 2.0):
+        return FakeResp()
+
+    def fake_post(url: str, json: dict[str, Any], timeout: int = 120):
+        raise httpx.ConnectError("Ollama stopped mid-request")
+
+    cloud_fallback = Scripted(lambda _req: {"ok": True})
+    cloud_fallback.name, cloud_fallback.model = "openrouter", "cloud-fallback-model"
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr(prov, "_resolve_cloud_fallback", lambda _s: cloud_fallback)
+    set_provider_override(None)
+
+    s = Settings(ai_provider="ollama", ollama_base_url="http://localhost:11434")
+    p = prov.get_provider(s)
+    assert isinstance(p, prov.OllamaProvider)
+    assert p.model == "qwen3.5:9b"
+
+    res = p.generate_structured(Request("regulatory_document_summary", "sys", "user", {"type": "object"}, {}, 200))
+    assert res.provider == "openrouter"
+    assert res.model == "cloud-fallback-model"
+    assert res.data == {"ok": True}
+    assert cloud_fallback.calls == 1
+
+
+def test_analyze_upload_includes_comparison_context_in_prompt(api, monkeypatch):
+    import json
+
+    source = f"GV.OC-01 Organizational context and PR.AA-01 access management. Ref {uuid.uuid4()}."
+    captured_req: dict[str, Any] = {}
+
+    def respond(req: Request) -> dict[str, Any]:
+        captured_req["system"] = req.system
+        captured_req["user"] = req.user
+        return {
+            "summary": "Updates needed in GV.OC-01 (Added) and PR.AA-01 (Changed). Precision is 56.0% and recall is 18.1%.",
+            "bangla_summary": "GV.OC-01 এবং PR.AA-01 এ পরিবর্তন প্রয়োজন। প্রিসিশন ৫৬.০% এবং রিকল ১৮.১%।",
+            "key_actions": [{"action": "Update access policy for PR.AA-01", "owner_suggestion": "Security"}],
+            "citations": [{"page": 1, "quote": source, "supports": "Exact requirement text"}],
+            "needs_human_review": True,
+        }
+
+    provider = Scripted(respond)
+    provider.name, provider.model = "ollama", "gemma4:12b"
+    settings = replace(regulatory.get_settings(), ai_provider="ollama", ollama_model="gemma4:12b")
+    monkeypatch.setattr(regulatory, "get_settings", lambda: settings)
+    monkeypatch.setattr(regulatory, "get_provider", lambda _s=None: provider)
+
+    comparison_ctx = json.dumps({
+        "metrics": {"old_sections": 108, "new_sections": 106, "precision": 0.56, "recall": 0.181, "unclear_count": 14},
+        "counts": {"added": 22, "changed": 18, "removed": 4},
+        "changes": [
+            {
+                "old_sections": [{"id": "PR.AC-1", "text": "Identities and credentials are issued."}],
+                "new_sections": [{"id": "PR.AA-01", "text": "Identities and credentials for authorized users are managed."}],
+                "change_type": "changed",
+                "similarity": 0.625,
+                "reason": "Scope expanded to services and hardware.",
+                "word_diff": [{"op": "replace", "old_text": "issued", "new_text": "managed"}],
+            }
+        ],
+    })
+    resp = api(
+        "lead",
+        "POST",
+        "/v1/regulatory/analyze-upload",
+        data={"tenant_id": str(api.ids["acme"]), "comparison_context": comparison_ctx},
+        files={"file": ("csf-note.txt", source.encode(), "text/plain")},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["run"]["provider"] == "ollama"
+    assert body["run"]["model"] == "gemma4:12b"
+    assert "PR.AA-01" in captured_req["user"]
+    assert "56.0" in captured_req["user"]
+    assert "Where changes are needed" in captured_req["system"]
+    assert "Metrics in natural language" in captured_req["system"]
+
+
 def test_schemas_use_only_supported_structured_output_features():
     from RegDelta_ops.ai.schemas import EVIDENCE_REVIEW_SCHEMA, QUESTIONNAIRE_SCHEMA
 
