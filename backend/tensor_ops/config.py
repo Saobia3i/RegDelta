@@ -80,7 +80,7 @@ class Settings:
     openrouter_referer: str | None = None
     openrouter_app_title: str = "RegDelta"
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str | None = None
     ai_model: str = "gemini-3.1-flash-lite"
@@ -117,6 +117,8 @@ class Settings:
         return self.env in ("local", "test")
 
     def validate(self) -> None:
+        if self.ai_timeout_s <= 0:
+            raise ConfigError("RegDelta_AI_TIMEOUT_S must be greater than zero")
         if self.ai_provider not in ("mock", "anthropic", "openrouter", "gemini", "ollama"):
             raise ConfigError("RegDelta_AI_PROVIDER must be mock, anthropic, openrouter, gemini, or ollama")
         if self.ai_provider == "anthropic" and not self.anthropic_api_key:
@@ -210,6 +212,7 @@ def get_settings() -> Settings:
         document_fallback_provider=_env("RegDelta_DOCUMENT_FALLBACK_PROVIDER"),
         document_fallback_model=_env("RegDelta_DOCUMENT_FALLBACK_MODEL"),
         regulatory_watch_dir=_env("RegDelta_REGULATORY_WATCH_DIR"),
+        ai_timeout_s=_int("RegDelta_AI_TIMEOUT_S", Settings.ai_timeout_s),
         ai_job_budget_usd=_float("RegDelta_AI_JOB_BUDGET_USD", 0.50),
         ai_tenant_daily_budget_usd=_float("RegDelta_AI_TENANT_DAILY_BUDGET_USD", 20.0),
         ai_price_in_per_mtok=_float("RegDelta_AI_PRICE_IN_PER_MTOK", 3.0),

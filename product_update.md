@@ -640,6 +640,8 @@ User requested a root `change.log` citing all changes made and frontend screensh
 
 #### Verification
 - Visually inspected both captured PNG screenshots (`01-login.png` and `02-regulatory-workbench.png`) to confirm clean layout and rendering.
+
+
 ### Respect AI budgets when re-drafting rejected regulatory findings
 
 - **Date** — 2026-12-06
@@ -678,6 +680,7 @@ The two limits previously invoked the scripted provider. All 12 budget and regul
 
 The budget-only branch leaves presentation of the skip reason to the client.
 
+<<<<<<< HEAD
 ### Visual Foundation & Design Tokens Upgrade
 
 - Date: 2026-12-14
@@ -1252,3 +1255,413 @@ Reviewers can now see the mapping evidence, the DRAFT policy amendment, and the 
 - Keyboard shortcuts do not include a direct "open next needs-review item" command; J/K follows the current filtered order.
 - The frontend permission check uses the cached `/v1/me` permissions. If a role changes during a session, the server still returns 403/404 and the error banner explains the failure, but the buttons remain enabled until the next `/me` refresh.
 - A manual visual pass is still needed for the chart/table toggles, the sticky bar on small screens, and Bangla text wrapping in the detail pane.
+=======
+
+### Live Ollama Integration Check & Thinking-Mode Fix
+
+- **Date:** 2026-12-07
+- **Status:** Verified live against local Ollama (`gemma4:12b` and `llama3.2:1b`).
+
+#### Context
+Live testing of `OllamaProvider` against the running local Ollama daemon (`http://localhost:11434`) revealed that thinking-capable models (`gemma4:12b`, `qwen3.5:9b`) spent token budget inside `message.thinking`, causing `message.content` to be truncated or empty (`ProviderError: Ollama returned empty structured output`).
+
+#### Changes Made
+- **`backend/tensor_ops/ai/provider.py`:** Added `"think": False` to `OllamaProvider.generate_structured()` `/api/chat` payload so thinking-capable local models emit structured JSON directly in `message.content` without exhausting `num_predict` on internal reasoning tokens.
+
+#### Verification
+- Live probe (`http://localhost:11434/api/tags`): `list_ollama_chat_models()` filtered out `nomic-embed-text:latest` and returned 19 chat models; `probe_ollama_model()` selected `gemma4:12b`.
+- Non-thinking model compatibility (`llama3.2:1b` with `think=False`): HTTP 200 valid JSON.
+- Live `OllamaProvider.generate_structured()` with `gemma4:12b`: **Passed** (`provider="ollama"`, `model="gemma4:12b"`, valid schema-constrained JSON, `input_tokens=31`, `output_tokens=37`, `cost=0.0`).
+- Unit tests (`pytest --noconftest` — 14 passed) and `ruff check tensor_ops/ai/provider.py` (0 errors): **Passed**.
+
+
+### Full Docker End-to-End Verification & Gemini / Compose Fixes
+
+- **Date:** 2026-12-07
+- **Status:** Verified end-to-end inside Docker (`db`, `migrate`, `api`) with live Gemini API (`gemini-3.5-flash`) and PostgreSQL 16.
+
+#### Context
+User added a Gemini API key to `.env` and requested verifying all features end-to-end using Docker.
+
+#### Issues Found & Fixed During Docker Testing
+1. **`docker-compose.yml` env & role alignment:**
+   - Fixed `RegDelta_DATABASE_URL` to use lowercase PostgreSQL role `regdelta_app` (matching `deploy/initdb.sql`) and `db` host instead of host `localhost` overrides.
+   - Added passthroughs for `RegDelta_GEMINI_API_KEY`, `RegDelta_GEMINI_MODEL`, `RegDelta_OLLAMA_BASE_URL` (`http://host.docker.internal:11434`), `RegDelta_OLLAMA_MODEL`, `RegDelta_AI_FALLBACK_CHAIN`, and `regulatory_watch` in `worker-ai`.
+2. **Gemini default model & `analyze-impact` JSON truncation (`config.py`, `ai/provider.py`, `api/routers/regulatory.py`):**
+   - Updated default `gemini_model` from deprecated `gemini-2.5-flash` (which returned HTTP 404) to `gemini-3.5-flash-lite` (`.env` override `gemini-3.5-flash` also verified).
+   - Updated `GeminiProvider.generate_structured()` to strip optional markdown code fences before `json.loads()`, and increased `analyze-impact` `max_output_tokens` from `5200` to `8192` so 12-candidate responses do not truncate mid-JSON.
+
+#### Verification (Docker Compose `db` + `migrate` + `api`)
+- **Migrations & Demo Seed:** `alembic upgrade head` (through `0004`) + `seed --demo` succeeded (`seed complete`).
+- **Auth & Tenant Scoping:** `/v1/dev/login` + `/v1/me` HTTP 200.
+- **AI Providers Catalog (`/v1/regulatory/ai-providers`):** Confirmed `gemini: (True, 'gemini-3.5-flash')` and fallback chain `['gemini']`.
+- **Step 1 Watch (`/v1/regulatory/watch-sources/check`):** HTTP 200, SHA-256 tracked.
+- **Client Profile (`/v1/regulatory/profile`):** `PUT` persisted `Bangladesh Bank ICT Guidelines`.
+- **Policies (`/v1/regulatory/policies`):** Returned `SAMPLE` policy (`is_sample=True`).
+- **Steps 4–5 Analyze Upload (`/v1/regulatory/analyze-upload`, Gemini):** HTTP 200 (`gemini-3.5-flash`, `quotes_verified=1.0`, `metrics_explained=True`, `has_bangla=True`, `3` draft actions).
+- **Ollama -> Gemini Fallback inside Docker:** `/v1/regulatory/analyze-upload` with `provider_override=ollama` automatically fell back to `gemini` (`gemini-3.5-flash`) with HTTP 200 when host Ollama was unreachable from the container.
+- **Steps 3–6 Analyze Impact + Persistent Decisions (`/v1/regulatory/analyze-impact` & `/decision`):** HTTP 200 (`12` mapped findings, `verify_rate=1.0`, `is_sample=True`), followed by `edit`, `approve`, and `reject` all returning HTTP 200 with persisted `approved` / `rejected` states.
+- **Upload Malware Scanner:** EICAR test upload rejected with HTTP 422 (`Eicar-Test-Signature FOUND (dev scanner)`).
+- **Ruff Lint:** `ruff check` passed with 0 errors.
+
+### Flag substantive wording differences in high-overlap matches
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The comparison engine could label a pair as renumbered or unchanged when one section merely contained all the words from a shorter section. For example, the NIST PDF matched PR.DS-1 with PR.DS-01 at 100% overlap even though the new text adds confidentiality, integrity, and availability.
+
+#### Changes Made
+
+High-overlap pairs now go to review when the shared tokens cover less than the existing high-similarity threshold of the longer section, or when obligation or negation words change. A same-ID pair requires equal normalized wording to be classified as unchanged.
+
+#### Reasoning
+
+Token overlap is useful for finding candidate pairs. Coverage of the longer section gives reviewers a way to distinguish a likely wording change from a simple renumbering.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/regulatory_compare.py` adds the coverage check when assigning the change type.
+- `backend/tests/test_regulatory_compare.py` exercises coverage, stable IDs, renumbering, and the upload API.
+
+#### Technical Details
+
+Pair assignment still uses the existing overlap score and current matching thresholds. Classification checks counts of selected obligation and negation terms before the longer-section coverage check. For this check, “must” and “shall” are grouped. Reasons and word diffs are returned through existing response fields.
+
+#### Impact
+
+PR.DS-1 to PR.DS-01 now appears as unclear with 50% coverage of its longer section. The API continues using the established response fields.
+
+#### Verification
+
+Reproduced the wrong label for both appended text and a switch from “must” to “may.” Nine focused tests and backend lint passed, including the bundled NIST upload and synthetic cases for a weakened obligation, negation, and equivalent obligation wording.
+
+#### Remaining Issues / Next Steps
+
+Review borderline and genuine renumbered rows on other datasets before extending the heuristic.
+
+### Keep uploaded NIST comparison text inside the CSF Core
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The upload parser read through the end of the PDF after the last section. On the bundled NIST file it included the Tiers appendix and glossary in RC.CO-04. It also accepted duplicate IDs and overwrote the earlier description.
+
+#### Changes Made
+
+Use the standalone CSF Core and CSF Tiers headings as extraction boundaries when they are present. Reject duplicate normalized Core IDs with an explicit HTTP 422 message before comparing sections.
+
+#### Reasoning
+
+Only Core descriptions should contribute to the comparison. Repeated IDs are ambiguous and need a corrected upload.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` limits extraction to the Core and checks ID uniqueness.
+- `backend/tests/test_regulatory_upload.py` uploads the bundled PDF and exercises a duplicate added inside the Core.
+
+#### Technical Details
+
+Only standalone headings establish boundaries, so entries in the table of contents do not truncate the document. The existing title and expected-inventory checks still apply.
+
+#### Impact
+
+The bundled PDF still extracts 106 sections. RC.CO-04 contains its Core description, and an upload with a duplicate Core ID gets a clear explanation before any comparison.
+
+#### Verification
+
+Reproduced both problems against the bundled file and a copy with a repeated section. Backend lint and both upload API tests passed.
+
+#### Remaining Issues / Next Steps
+
+Test other text-export formats if the supported document scope expands.
+
+### Reject content-free and materially altered source quotes
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The quote verifier accepted punctuation when it appeared on the cited page. Near-verbatim alignment could also repair a changed deadline or obligation word and return a source passage whose meaning differed from the model's quote.
+
+#### Changes Made
+
+Require at least one letter or number in a cited quote. Reject approximate matches when their changed tokens include digits or selected obligation, negation, or timing words.
+
+#### Reasoning
+
+Formatting and spelling repairs should preserve the intended evidence. Numbers and requirement words can change the meaning of a draft action.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` strengthens the shared quote verifier.
+- `backend/tests/test_regulatory_quotes.py` covers punctuation, zero-width text, changed numbers and obligation words, and legitimate short and near-verbatim quotes.
+
+#### Technical Details
+
+The material-token check applies after an approximate alignment candidate meets the existing similarity threshold. It inspects changed tokens on both sides of that alignment.
+
+#### Impact
+
+Document summaries and policy impact share the stricter verifier. A spelling typo can still resolve to the original source passage.
+
+#### Verification
+
+Reproduced the acceptance of punctuation, a different deadline, and a different obligation before the change. All 14 focused verifier and summary fallback cases and backend lint passed.
+
+#### Remaining Issues / Next Steps
+
+Context and applicability still require human review even when a citation passes verification.
+
+### Flag malformed AI policy findings individually
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+A malformed model finding could fail the entire policy-impact response. Some invalid confidence values could also be clamped into apparent full confidence, and a boolean page value could be treated as page one.
+
+#### Changes Made
+
+Ignore malformed row IDs and flag individual findings with invalid status, confidence, or source page information. The response keeps the other assessed findings and explains why a specific item needs review.
+
+#### Reasoning
+
+Unsupported model data should neither erase a valid neighboring finding nor be presented with apparent confidence.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` validates model fields while assembling each policy-impact finding.
+- `backend/tests/test_policy_impact_validation.py` covers nonnumeric, NaN, boolean, and out-of-range confidence, malformed status and page values, and an invalid row ID.
+
+#### Technical Details
+
+Confidence is accepted only within the zero-to-one range and a boolean is rejected. Evidence quotations are checked against an integer page number. Verified quotes on otherwise flagged rows remain available for review.
+
+#### Impact
+
+Malformed findings return **Needs human review** instead of blocking the valid parts of the response.
+
+#### Verification
+
+Reproduced HTTP 502 with a malformed model reply. All six focused API cases and backend lint passed after the change.
+
+Rechecked on 2026-12-14 after reconciling with current main. All 24 focused policy workflow, malformed-finding, and quote-repair tests passed. The conflict resolution retains persisted findings, regulation quote checks, and existing review totals.
+
+#### Remaining Issues / Next Steps
+
+Try this behavior with real model outputs when operating the policy-impact API.
+
+### Bound Gemini provider requests and recognize timeouts
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally with scripted provider responses.
+
+#### Context
+
+The backend had a timeout setting, but the Gemini adapter did not pass it to the SDK and environment configuration could not override it. Nested retries could also prolong failed requests and the adapter classified failures using fragments of exception text.
+
+#### Changes Made
+
+Read and validate `RegDelta_AI_TIMEOUT_S`. Configure the Gemini SDK with that per-request timeout and one SDK attempt, and keep transient-response retries bounded at the adapter layer. Report transport or HTTP timeouts as HTTP 504 so the existing document-summary backup can run.
+
+#### Reasoning
+
+A provider request that stalls should reach the existing fallback rather than consume multiple hidden retries. Structured service status codes distinguish quota, availability, credential, and request errors.
+
+#### Files Affected
+
+- `backend/tensor_ops/config.py` reads the optional timeout and rejects nonpositive values.
+- `backend/tensor_ops/ai/provider.py` passes the timeout to Gemini and classifies failures.
+- `backend/tests/test_gemini_timeout.py` verifies timeout propagation, retry counts, and fallback-compatible status codes.
+- `.env.example` documents the optional setting.
+
+#### Technical Details
+
+The configured timeout is in seconds and Gemini's SDK receives milliseconds. It is a per-request setting. An analysis can include additional provider calls, including a fallback or citation repair.
+
+#### Impact
+
+Gemini transport timeouts become eligible for the existing document backup. Existing adapters can also read the optional timeout through the shared settings.
+
+#### Verification
+
+Reproduced the ignored timeout setting before the fix. Twelve focused Gemini and fallback tests and backend lint passed.
+
+Rechecked on 2026-12-14 after reconciling with main. All 13 focused tests passed, including Gemini timeout fallback at the upload endpoint and coexisting Ollama and regulatory watcher settings.
+
+#### Remaining Issues / Next Steps
+
+Measure latency on the deployed service before choosing a tighter timeout than the default.
+
+### Keep verified draft items when a citation fails
+
+- **Date** — 2026-12-05
+- **Status** — Implemented in the local checkout.
+
+#### Context
+
+The same accepted NIST PDF produced a summary in one run and no result in another. A single unverifiable AI citation previously withheld the entire draft, including any items supported by verified quotes.
+
+#### Changes Made
+
+The AI now links the English and Bangla summaries and each draft action to citation IDs. The backend checks those references independently. The UI keeps usable results visible, marks affected items **Needs review**, and omits unverified quotes. The entire draft is withheld when no cited evidence verifies.
+
+#### Reasoning
+
+The reviewer can see which items have evidence and which still need a check. Citation repair uses the existing budget and provider so a repair failure can preserve an already verified result.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` defines the updated summary and repair schemas, checks references, and records repair outcomes.
+- `frontend/src/pages/RegulatoryDocumentAnalyzer.tsx` displays review flags and source page numbers for each item.
+- `backend/tests/test_ai_and_review.py` covers mixed results, repair outcomes, and withholding when all quotes fail.
+
+#### Technical Details
+
+The summary response keeps the existing fields and adds item-level evidence metadata. Both summaries are withheld when their shared references contain no verified evidence. A single optional repair can replace quotes only for failed citation IDs on their original pages. Existing verified quotes and draft wording are preserved during repair. The original and repair calls are included in available usage telemetry.
+
+#### Impact
+
+AI Summary can show a partial draft when at least one item has verified evidence. Reviewer judgment is still required when deciding whether the passage supports the recommendation.
+
+#### Verification
+
+Eight focused backend cases, Python lint, and the TypeScript/Vite production build passed. Restarted the local backend and uploaded the bundled NIST PDF through the frontend proxy. Comparison returned 106 sections and the live Gemini response returned both summaries with four verified quotes.
+
+The backend suite passed 94 tests with nine demo-pack tests collected separately. Eight demo-pack tests passed. The Type II spreadsheet import assertion failed when run with its module, and the same failure reproduced on the unmodified checkout.
+
+Rechecked on 2026-12-14 after resolving the conflicts with main. The workbench retains its provider routing, profile draft, quality checks, and existing quote safeguards. The profile draft uses the summary's verified evidence references. All 156 backend tests and the frontend build passed. Browser smoke tests with the real NIST PDF and scripted providers verified mixed evidence and complete withholding.
+
+#### Remaining Issues / Next Steps
+
+Mixed verification and complete rejection were exercised with scripted model output because the live Gemini smoke run returned fully verified citations.
+
+### Keep policy impact review counts consistent
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+Policy impact can reclassify a code-flagged ambiguous pair. The response included the updated row but still displayed the original count of ambiguous pairs.
+
+#### Changes Made
+
+Recompute change-type counts and the remaining unclear count from the final rows after model-assisted classification.
+
+#### Reasoning
+
+Consumers can use the returned counts to summarize the returned rows. Precision and recall still describe the same deterministic section relationships.
+
+#### Files Affected
+
+- `backend/tensor_ops/api/routers/regulatory.py` refreshes policy-impact aggregates.
+- `backend/tests/test_regulatory_impact.py` exercises the policy-impact API after a scripted reclassification.
+
+#### Technical Details
+
+The model remains limited to previously unclear pairs. Reclassification updates labels, so the comparison's matched section IDs and relationship metrics stay stable.
+
+#### Impact
+
+The API now reports the number of items that still need classification review.
+
+#### Verification
+
+Reproduced the stale count before changing the code. The focused API test and backend lint passed. The test verifies that an attempted relabel of an already decided pair is ignored and relationship metrics remain consistent.
+
+Rechecked on 2026-12-14. Current main already refreshes these totals. The conflict resolution retains its existing implementation and adds only regression coverage. Seven policy-impact tests passed.
+
+#### Remaining Issues / Next Steps
+
+Review the results when this existing endpoint is wired into a future user-facing workflow.
+
+### Require evidence samples for recorded control tests
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+A manual test with zero samples could be recorded as a pass. Spreadsheet preview also accepted zero or missing samples and negative deviations, including rows that could fail when the import was applied.
+
+#### Changes Made
+
+Share sample-count validation between manual test recording and spreadsheet import. Invalid import rows are reported by row number so usable rows can still be applied.
+
+#### Reasoning
+
+A recorded test requires actual samples. Preview and apply should agree on which rows are usable.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/assurance.py` shares sample-count validation across both workflows.
+- `backend/tests/test_assurance_sample_counts.py` verifies manual rejection and matching preview and apply results.
+
+#### Technical Details
+
+Accept positive samples and deviations between zero and the sample count. Numeric conversion errors are treated as row errors during import.
+
+#### Impact
+
+New zero-sample results are rejected. The change applies to new submissions and imports.
+
+#### Verification
+
+Both new API cases and the existing exception workflow case passed, along with backend lint.
+
+Rechecked on 2026-12-14 after resolving the changelog conflict with main. Both zero-sample regression tests and backend lint passed.
+
+#### Remaining Issues / Next Steps
+
+Existing historical records and ambiguity between multiple controls mapped to one standard reference are separate issues.
+
+### Recover eligible matches left behind by weak assignments
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally against the current bundled and uploaded NIST inventories.
+
+#### Context
+
+A global assignment could choose several below-threshold pairs and discard them, leaving an above-threshold comparison between two unassigned sections behind. A synthetic case then produced a misleading merge.
+
+#### Changes Made
+
+Keep the eligible pairs from the first assignment and run a second assignment over the remaining rows and columns, giving weak pairs zero weight.
+
+#### Reasoning
+
+Previously accepted one-to-one pairs should retain their precedence. A second pass recovers eligible comparisons before grouping or classifying sections as added or removed.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/regulatory_compare.py` adds the residual assignment.
+- `backend/tests/test_regulatory_assignment.py` reproduces the weak-pair displacement case.
+
+#### Technical Details
+
+The second pass uses the existing deterministic matching threshold. A candidate must also reach that threshold on balanced token coverage (twice the shared token count divided by the two token counts). This prevents a short excerpt from displacing a split or merge by itself. OLIR relationships are used only for evaluation.
+
+#### Impact
+
+Some residual sections pair instead of becoming groups or unpaired rows. The API response format is unchanged.
+
+#### Verification
+
+The new regression test and backend lint passed. On bundled NIST inventories, precision moved from 56.0% to 62.5% and recall from 18.06% to 19.35%. On the bundled PDF upload, precision moved from 53.06% to 53.19% and recall from 16.77% to 16.13%. With the separate Core-only parsing change, both sides of the comparison still showed an uploaded-PDF trade-off of one fewer true positive and one fewer false positive.
+
+Rechecked on 2026-12-14 with current main and the Core-only upload parser. All 12 comparison and upload tests passed. For the 155 reference relationships, bundled precision rose from 56.00% to 62.50% and recall from 18.06% to 19.35%. With the uploaded PDF, precision rose from 54.90% to 55.10% and recall fell from 18.06% to 17.42%. The upload lost one true positive and one false positive. The PR remains in draft for review of that trade-off.
+
+The revised coverage guard preserves the current uploaded-PDF result of 28 true positives, 23 false positives, 54.90% precision, and 18.06% recall. Bundled results improve from 28 to 30 true positives and from 22 to 18 false positives. All 13 focused comparison and upload tests passed.
+
+#### Remaining Issues / Next Steps
+
+Measure matching quality on other framework inventories before broadening the heuristic.
+>>>>>>> origin/main
