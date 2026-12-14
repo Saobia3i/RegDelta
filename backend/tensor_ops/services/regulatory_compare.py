@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from difflib import SequenceMatcher
 from functools import lru_cache
 from itertools import combinations
@@ -16,6 +17,7 @@ MATCH_THRESHOLD = 0.60
 HIGH_SIMILARITY_THRESHOLD = 0.84
 GROUP_MATCH_THRESHOLD = 0.78
 _STOP_WORDS = frozenset("a an and are as at be been being by can could for from has have in into is it its of on or our shall should that the their them then there these they this those through to was were will with within would".split())
+_OBLIGATION_TERMS = re.compile(r"\b(?:must|shall|should|may|no|not|never|required|optional|prohibited|unless)\b")
 
 
 def normalize_text(value: str) -> str:
@@ -110,10 +112,21 @@ def _maximum_assignment(scores: list[list[float]]) -> list[tuple[int, int]]:
     return [(i, j) for i, j in pairs if i < rows and j < cols]
 
 
+def _obligation_terms(text: str) -> Counter[str]:
+    return Counter("must" if term == "shall" else term for term in _OBLIGATION_TERMS.findall(normalize_text(text)))
+
+
 def _classify(old: dict[str, str], new: dict[str, str], score: float) -> tuple[str, str]:
+    if score >= HIGH_SIMILARITY_THRESHOLD:
+        if _obligation_terms(old["text"]) != _obligation_terms(new["text"]):
+            return "unclear", "Wording about an obligation or exception changed. Review the wording difference."
+        old_tokens, new_tokens = _tokens(old["text"]), _tokens(new["text"])
+        longer = max(len(old_tokens), len(new_tokens))
+        if longer and (coverage := len(old_tokens & new_tokens) / longer) < HIGH_SIMILARITY_THRESHOLD:
+            return "unclear", f"Shared words cover only {coverage:.0%} of the longer section. Review the wording difference."
     if old["id"] == new["id"]:
-        if score >= 0.995:
-            return "unchanged", "Exact identifier and near-identical normalized text."
+        if normalize_text(old["text"]) == normalize_text(new["text"]):
+            return "unchanged", "Exact identifier and identical normalized text."
         if score >= HIGH_SIMILARITY_THRESHOLD:
             return "reworded", "Exact identifier; high text similarity with wording differences."
         if score >= MATCH_THRESHOLD:
@@ -255,3 +268,94 @@ def compare_frameworks(dataset: dict[str, Any], uploaded_new_sections: list[dict
                                                 (x["old_sections"] or x["new_sections"])[0]["id"])),
         "reference": "NIST CSF 1.1/2.0 source core and NIST OLIR relationship crosswalk",
     }
+
+
+BORDERLINE_CLASSIFICATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["classifications"],
+    "properties": {
+        "classifications": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["old_id", "new_id", "classification", "rationale"],
+                "properties": {
+                    "old_id": {"type": "string"},
+                    "new_id": {"type": "string"},
+                    "classification": {"type": "string", "enum": ["changed", "reworded", "renumbered", "unresolved"]},
+                    "rationale": {"type": "string"},
+                },
+            },
+        }
+    },
+}
+
+
+def resolve_unclear_matches(comparison: dict[str, Any], provider: Any) -> tuple[dict[str, Any], Any | None]:
+    """Use an AI provider to classify ONLY borderline 'unclear' pairs (never using the gold crosswalk).
+
+    Records classification_source='model' for every resolved pair and recomputes counts and unclear_count.
+    """
+    import json
+
+    from ..ai.provider import Request
+
+    changes = comparison.get("changes") or []
+    borderline = [
+        item
+        for item in changes
+        if item.get("change_type") == "unclear"
+        and len(item.get("old_sections") or []) == 1
+        and len(item.get("new_sections") or []) == 1
+    ]
+    if not borderline:
+        return comparison, None
+
+    pairs_payload = [
+        {
+            "old_id": item["old_sections"][0]["id"],
+            "old_text": item["old_sections"][0]["text"],
+            "new_id": item["new_sections"][0]["id"],
+            "new_text": item["new_sections"][0]["text"],
+            "code_similarity": item.get("similarity", 0.0),
+        }
+        for item in borderline
+    ]
+    req = Request(
+        task_type="regulatory_borderline_diff",
+        system=(
+            "You are RegDelta's deterministic-diff assistant. Classify ONLY the supplied borderline regulation section pairs "
+            "as 'changed' (substantive meaning/scope changed), 'reworded' (same ID, wording changed without altering meaning), "
+            "'renumbered' (different ID, essentially same requirement relocated), or 'unresolved' (genuinely ambiguous). "
+            "Base decisions strictly on the supplied old_text and new_text. Do not invent IDs or claim compliance."
+        ),
+        user=f"Borderline section pairs to classify:\n{json.dumps(pairs_payload, ensure_ascii=False)}",
+        schema=BORDERLINE_CLASSIFICATION_SCHEMA,
+        max_output_tokens=2000,
+    )
+    ai_res = provider.generate_structured(req)
+    allowed_pairs = {(item["old_sections"][0]["id"], item["new_sections"][0]["id"]): item for item in borderline}
+    raw_list = ai_res.data.get("classifications") if isinstance(ai_res.data, dict) else []
+    if isinstance(raw_list, list):
+        for entry in raw_list:
+            if not isinstance(entry, dict):
+                continue
+            item = allowed_pairs.get((entry.get("old_id"), entry.get("new_id")))
+            label = entry.get("classification")
+            rationale = entry.get("rationale")
+            if item and label in {"changed", "reworded", "renumbered"} and isinstance(rationale, str) and rationale.strip():
+                item["change_type"] = label
+                item["classification_source"] = "model"
+                item["reason"] = rationale.strip()[:1000]
+                item["unclear_for_review"] = False
+
+    counts: dict[str, int] = {}
+    for item in changes:
+        ct = str(item.get("change_type") or "unclear")
+        counts[ct] = counts.get(ct, 0) + 1
+    comparison["counts"] = counts
+    if isinstance(comparison.get("metrics"), dict):
+        comparison["metrics"]["unclear_count"] = counts.get("unclear", 0)
+    return comparison, ai_res
