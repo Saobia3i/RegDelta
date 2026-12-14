@@ -38,7 +38,7 @@ def test_malformed_impact_finding_requires_review_without_hiding_valid_findings(
 
     settings = replace(regulatory.get_settings(), ai_provider="gemini")
     monkeypatch.setattr(regulatory, "get_settings", lambda: settings)
-    monkeypatch.setattr(regulatory, "get_provider", ScriptedImpact)
+    monkeypatch.setattr(regulatory, "get_provider", lambda **_options: ScriptedImpact())
     response = api.ok(
         "lead", "POST", "/v1/regulatory/analyze-impact",
         data={"tenant_id": str(api.ids["acme"]), "policy_text": POLICY},

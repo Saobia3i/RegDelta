@@ -156,7 +156,7 @@ export function ImportCenter({ eng, me, reload }: P) {
           {kind === "assessment" ? "A self-assessment is recorded next to each control. It never marks a control implemented: that needs approved evidence and an expert. RegDelta staff imports create remediation tasks for gaps."
             : "Each row becomes a test. Deviations automatically raise exceptions (EXC-###) with a linked remediation task; severity follows the control's risk rating."}
         </div>
-        <p className="small faint">Expected columns: {kind === "assessment" ? "Standard Ref · Compliance (Fully / Partially / Not Compliant / Not Applicable) · optional Owner, Priority, Notes, Evidence" : "Control Ref · Test Date · Samples Tested · Deviations · optional Result, Population, Test Procedure, Owner, Notes"}</p>
+        <p className="small faint">Expected columns: {kind === "assessment" ? "Standard Ref · Readiness Status (Fully / Partially / Not Met / Not Applicable) · optional Owner, Priority, Notes, Evidence" : "Control Ref · Test Date · Samples Tested · Deviations · optional Result, Population, Test Procedure, Owner, Notes"}</p>
       </div>
       <div className="card">
         <h2>Validation log</h2>
