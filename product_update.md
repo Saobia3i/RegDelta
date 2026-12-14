@@ -727,3 +727,41 @@ User added a Gemini API key to `.env` and requested verifying all features end-t
 - **Steps 3–6 Analyze Impact + Persistent Decisions (`/v1/regulatory/analyze-impact` & `/decision`):** HTTP 200 (`12` mapped findings, `verify_rate=1.0`, `is_sample=True`), followed by `edit`, `approve`, and `reject` all returning HTTP 200 with persisted `approved` / `rejected` states.
 - **Upload Malware Scanner:** EICAR test upload rejected with HTTP 422 (`Eicar-Test-Signature FOUND (dev scanner)`).
 - **Ruff Lint:** `ruff check` passed with 0 errors.
+
+### Flag substantive wording differences in high-overlap matches
+
+- **Date** — 2026-12-05
+- **Status** — Implemented and verified locally.
+
+#### Context
+
+The comparison engine could label a pair as renumbered or unchanged when one section merely contained all the words from a shorter section. For example, the NIST PDF matched PR.DS-1 with PR.DS-01 at 100% overlap even though the new text adds confidentiality, integrity, and availability.
+
+#### Changes Made
+
+High-overlap pairs now go to review when the shared tokens cover less than the existing high-similarity threshold of the longer section, or when obligation or negation words change. A same-ID pair requires equal normalized wording to be classified as unchanged.
+
+#### Reasoning
+
+Token overlap is useful for finding candidate pairs. Coverage of the longer section gives reviewers a way to distinguish a likely wording change from a simple renumbering.
+
+#### Files Affected
+
+- `backend/tensor_ops/services/regulatory_compare.py` adds the coverage check when assigning the change type.
+- `backend/tests/test_regulatory_compare.py` exercises coverage, stable IDs, renumbering, and the upload API.
+
+#### Technical Details
+
+Pair assignment still uses the existing overlap score and current matching thresholds. Classification checks counts of selected obligation and negation terms before the longer-section coverage check. For this check, “must” and “shall” are grouped. Reasons and word diffs are returned through existing response fields.
+
+#### Impact
+
+PR.DS-1 to PR.DS-01 now appears as unclear with 50% coverage of its longer section. The API continues using the established response fields.
+
+#### Verification
+
+Reproduced the wrong label for both appended text and a switch from “must” to “may.” Nine focused tests and backend lint passed, including the bundled NIST upload and synthetic cases for a weakened obligation, negation, and equivalent obligation wording.
+
+#### Remaining Issues / Next Steps
+
+Review borderline and genuine renumbered rows on other datasets before extending the heuristic.
