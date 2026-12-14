@@ -198,9 +198,16 @@ class GeminiProvider:
 
     def __init__(self, s: Settings) -> None:
         from google import genai
+        from google.genai import types
+
         self.model = s.ai_model or "gemini-3.1-flash-lite"
-        self._client = genai.Client(api_key=s.gemini_api_key)
-        self._timeout = s.ai_timeout_s
+        self._client = genai.Client(
+            api_key=s.gemini_api_key,
+            http_options=types.HttpOptions(
+                timeout=s.ai_timeout_s * 1000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
 
     @classmethod
     def _clean_schema(cls, schema: Any) -> Any:
@@ -212,7 +219,10 @@ class GeminiProvider:
         return schema
 
     def generate_structured(self, req: Request) -> AIResult:
-        from google.genai import types
+        from google.genai import errors, types
+        from httpx import TimeoutException as HttpxTimeout
+        from httpx2 import TimeoutException as Httpx2Timeout
+
         t0 = time.monotonic()
         config = types.GenerateContentConfig(
             system_instruction=req.system,
@@ -229,19 +239,24 @@ class GeminiProvider:
                     config=config,
                 )
                 break
-            except Exception as e:
-                cls_name = type(e).__name__
-                msg = str(e)
-                if ("429" in msg or "quota" in msg.lower() or "rate" in msg.lower() or "503" in msg or "unavailable" in msg.lower() or "high demand" in msg.lower()) and attempt < 2:
+            except (HttpxTimeout, Httpx2Timeout) as e:
+                raise ProviderError("Gemini request timed out.", status_code=504) from e
+            except errors.APIError as e:
+                status = e.code
+                if status in (429, 500, 502, 503) and attempt < 2:
                     time.sleep(2 ** (attempt + 1))
                     continue
-                if "429" in msg or "quota" in msg.lower() or "rate" in msg.lower():
+                if status == 429:
                     raise ProviderError("Gemini rate limit reached. Wait briefly and retry.", status_code=429) from e
-                if "503" in msg or "unavailable" in msg.lower():
+                if status in (500, 502, 503):
                     raise ProviderError("Gemini service temporarily overloaded. Please retry in a few seconds.", status_code=503) from e
-                if "403" in msg or ("invalid" in msg.lower() and "key" in msg.lower()):
-                    raise ProviderError("Gemini API key is invalid or lacks permission.", status_code=403) from e
-                raise ProviderError(f"Gemini provider error: {cls_name}: {msg[:200]}") from e
+                if status in (408, 504):
+                    raise ProviderError("Gemini request timed out.", status_code=504) from e
+                if status in (401, 403):
+                    raise ProviderError("Gemini API key is invalid or lacks permission.", status_code=status) from e
+                raise ProviderError(f"Gemini request failed (HTTP {status}).") from e
+            except Exception as e:
+                raise ProviderError(f"Gemini provider error: {type(e).__name__}.") from e
         if resp is None:
             raise ProviderError("Gemini did not return a response.")
         latency = int((time.monotonic() - t0) * 1000)

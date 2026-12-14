@@ -46,17 +46,18 @@ def runs_for(evidence_id: str) -> list[AIRun]:
 
 
 @pytest.mark.parametrize(
-    ("primary_status", "fallback_status", "fallback_quote_valid", "expected_status", "fallback_calls"),
+    ("primary_name", "primary_status", "fallback_status", "fallback_quote_valid", "expected_status", "fallback_calls"),
     [
-        (None, None, True, 200, 0),
-        (429, None, True, 200, 1),
-        (503, 503, True, 503, 1),
-        (402, None, True, 402, 0),
-        (429, None, False, 502, 2),
+        ("openrouter", None, None, True, 200, 0),
+        ("openrouter", 429, None, True, 200, 1),
+        ("gemini", 504, None, True, 200, 1),
+        ("openrouter", 503, 503, True, 503, 1),
+        ("openrouter", 402, None, True, 402, 0),
+        ("openrouter", 429, None, False, 502, 2),
     ],
 )
 def test_document_summary_fallback(
-    api, monkeypatch, primary_status, fallback_status, fallback_quote_valid, expected_status, fallback_calls
+    api, monkeypatch, primary_name, primary_status, fallback_status, fallback_quote_valid, expected_status, fallback_calls
 ):
     source = f"Review access permissions every quarter. Reference {uuid.uuid4()}."
 
@@ -74,9 +75,10 @@ def test_document_summary_fallback(
         return response
 
     primary = Scripted(generate(primary_status, source))
-    primary.name, primary.model = "openrouter", "primary-test-model"
+    primary.name, primary.model = primary_name, "primary-test-model"
     backup = Scripted(generate(fallback_status, source if fallback_quote_valid else "Fabricated citation."))
-    backup.name, backup.model = "gemini", "backup-test-model"
+    backup.name = "openrouter" if primary_name == "gemini" else "gemini"
+    backup.model = "backup-test-model"
     settings = replace(
         regulatory.get_settings(), ai_provider=primary.name, ai_model=primary.model,
         document_fallback_provider=backup.name, document_fallback_model=backup.model,
