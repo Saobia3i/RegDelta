@@ -210,9 +210,16 @@ h3 {
   align-items: start;
 }
 
+.grid > *, .row > *, .spread > *, .split > *, .main, .regdelta-workbench > * {
+  min-width: 0;
+}
+
 /* ---------- Cards */
 .card,
 .glass {
+  min-width: 0;
+  overflow: visible;
+  overflow-wrap: break-word;
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -221,6 +228,9 @@ h3 {
 }
 
 .stat {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: break-word;
   min-height: 128px;
   display: flex;
   flex-direction: column;
@@ -229,13 +239,15 @@ h3 {
 
 .stat .k {
   color: var(--text-muted);
-  font: var(--text-overline);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font: var(--text-label);
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .stat .v {
   font: var(--text-display);
+  font-size: clamp(1.375rem, 16cqi, 2.25rem);
+  line-height: 1.25;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }

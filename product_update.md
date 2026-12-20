@@ -1665,3 +1665,50 @@ The revised coverage guard preserves the current uploaded-PDF result of 28 true 
 
 Measure matching quality on other framework inventories before broadening the heuristic.
 >>>>>>> origin/main
+
+
+### Shared text wrapping and responsive component sizing
+
+- Date: 2026-12-20
+- Status: Implemented. Visual verification covers the local development session's available states.
+
+#### Context
+
+Long labels, identifiers and prose could overflow narrow cards and tiles. The shared card rule had no explicit clipping rule. The code metrics used uppercase labels with wide spacing and lacked a minimum-width override.
+
+#### Changes Made
+
+Made cards and layout children shrink and wrap, adjusted tile labels and KPI sizing, and enabled wrapping for code text, buttons and chips. Added a Text stress section to the design showcase with long English, Bangla, client-name, URL and hash samples.
+
+#### Reasoning
+
+Shared component rules keep behavior consistent across the workspace. Existing design typography and surface tokens remain in use.
+
+#### Files Affected
+
+- frontend/src/components/components.css: shared cards, tiles, tables, overlays, controls and code text.
+- frontend/src/styles.css: layout children and legacy cards and tiles.
+- frontend/src/styles/tokens.css: Bangla wrapping.
+- frontend/src/pages/regulatory-changes.css: regulatory metric tiles and chips.
+- frontend/src/pages/DesignSystemShowcase.tsx: text stress samples and interactive overlays.
+- product_update.md: this entry.
+
+#### Technical Details
+
+Tables retain a horizontal scrolling container. KPI font sizes use clamp with container-relative sizing. Cards allow content to expand and overlays scroll when needed. The stress hash is 64 characters, the URL is 120 characters and the English paragraph is 300 characters.
+
+#### Impact
+
+Long text can wrap inside shared components. Legacy tile labels use normal letter spacing and sentence case supplied by their callers.
+
+#### Verification
+
+The production build passed and all 35 frontend tests passed in an isolated temporary frontend copy. The build generates NIST data, so the workspace copies were left untouched.
+
+All seven regulatory tabs were rendered at 1440, 1024, 640 and 390 CSS pixels in both themes. Browser measurements found no overflow in the measured shared boxes. Equivalent half-width CSS viewports were also checked for 200% layout behavior. Native Chrome reached 200% zoom, but further native interaction was interrupted by a user-input notification. The full native zoom matrix remains unverified.
+
+The local session was not signed in to the API, so populated findings, comparison and policy states were unavailable. Screenshots of the available tab states were captured in both themes.
+
+#### Remaining Issues / Next Steps
+
+Check populated workspace states and open dialogs and drawers with actual long content at all four widths and native 200% zoom. Confirm no clipped labels, quotes, table cells or Bangla text and verify wide tables scroll within their containers.

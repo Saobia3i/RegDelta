@@ -22,13 +22,18 @@
   font: var(--text-label);
   border: 1px solid transparent;
   cursor: pointer;
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: break-word;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 
-.rd-btn--sm { height: 32px; padding: 0 var(--space-3); font-size: 13px; }
-.rd-btn--md { height: 40px; padding: 0 var(--space-4); font-size: 14px; }
-.rd-btn--lg { height: 48px; padding: 0 var(--space-5); font-size: 16px; }
+.rd-btn--sm { min-height: 32px; padding: var(--space-1) var(--space-3); font-size: 13px; }
+.rd-btn--md { min-height: 40px; padding: var(--space-1) var(--space-4); font-size: 14px; }
+.rd-btn--lg { min-height: 48px; padding: var(--space-1) var(--space-5); font-size: 16px; }
 
 .rd-btn--primary {
   background: var(--brand-red);
@@ -76,7 +81,10 @@
   cursor: not-allowed;
 }
 
+.rd-btn__label { min-width: 0; }
+
 .rd-btn__icon {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
 }
@@ -291,6 +299,9 @@
 
 /* ---------- Cards, StatTile, PageHeader */
 .rd-card {
+  min-width: 0;
+  overflow: visible;
+  overflow-wrap: break-word;
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -315,6 +326,7 @@
 }
 
 .rd-card__header {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -322,12 +334,15 @@
   margin-bottom: var(--space-4);
 }
 
+.rd-card__body, .rd-card__actions, .rd-card__title { min-width: 0; }
+
 .rd-card__title {
   margin: 0;
   font: var(--text-h3);
 }
 
 .rd-card__footer {
+  flex-wrap: wrap;
   display: flex;
   justify-content: flex-end;
   gap: var(--space-3);
@@ -337,7 +352,10 @@
 }
 
 .rd-stat-tile {
-  height: 128px;
+  container-type: inline-size;
+  min-width: 0;
+  min-height: 128px;
+  overflow-wrap: break-word;
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -349,14 +367,16 @@
 }
 
 .rd-stat-tile__label {
-  font: var(--text-overline);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font: var(--text-label);
+  letter-spacing: normal;
+  text-transform: none;
   color: var(--text-muted);
 }
 
 .rd-stat-tile__value {
   font: var(--text-display);
+  font-size: clamp(1.375rem, 16cqi, 2.25rem);
+  line-height: 1.25;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
@@ -408,12 +428,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  padding: 0 10px;
+  min-height: 24px;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   font: var(--text-caption);
   font-weight: 500;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .rd-status-chip { border: 1px solid transparent; }
@@ -491,7 +513,9 @@
 }
 
 .rd-tabs__btn {
-  height: 32px;
+  min-height: 32px;
+  max-width: 100%;
+  overflow-wrap: break-word;
   padding: 0 var(--space-3);
   border: none;
   border-radius: var(--radius-sm);
@@ -513,6 +537,8 @@
 
 /* ---------- DataTable */
 .rd-table-wrap {
+  min-width: 0;
+  max-width: 100%;
   width: 100%;
   overflow-x: auto;
   border: 1px solid var(--border);
@@ -541,6 +567,7 @@
 }
 
 .rd-table td {
+  overflow-wrap: break-word;
   height: 48px;
   padding: var(--space-3);
   border-bottom: 1px solid var(--border);
@@ -645,6 +672,10 @@
 }
 
 .rd-dialog {
+  min-width: 0;
+  max-height: calc(100dvh - var(--space-8));
+  overflow: auto;
+  overflow-wrap: break-word;
   width: 100%;
   max-width: 560px;
   background: var(--surface-1);
@@ -655,6 +686,8 @@
 }
 
 .rd-drawer {
+  min-width: 0;
+  overflow-wrap: break-word;
   width: min(480px, 100vw);
   height: 100vh;
   background: var(--surface-1);
@@ -687,6 +720,7 @@
 }
 
 .rd-dialog__footer {
+  flex-wrap: wrap;
   display: flex;
   justify-content: flex-end;
   gap: var(--space-3);
@@ -840,16 +874,23 @@
 }
 
 .rd-codetext {
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
 }
 .rd-codetext__val {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font: var(--text-mono);
   color: var(--text);
 }
 
 .rd-chart-card-v2 {
+  min-width: 0;
+  overflow-wrap: break-word;
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -857,6 +898,7 @@
   box-shadow: var(--shadow-1);
 }
 .rd-chart-card-v2__head {
+  flex-wrap: wrap;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
