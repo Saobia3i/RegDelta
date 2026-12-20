@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Banner, Button, Card, EmptyState, PageHeader } from "../components";
+import BrandMark from "../components/BrandMark";
 import { go, useRoute, type Me } from "../ui";
 import Dashboard from "../pages/Dashboard";
 import Queue from "../pages/Queue";
@@ -40,6 +41,7 @@ function PermissionDenied({ missing }: { missing: string }) {
 function NotFound() {
   return (
     <Card>
+      <BrandMark size="md" className="rd-notfound-brand" />
       <PageHeader kicker="404" title="Page not found" subtitle="The requested route does not exist in RegDelta." />
       <EmptyState
         message="Check the address or return to the Regulatory Overview."

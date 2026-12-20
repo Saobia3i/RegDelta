@@ -9,6 +9,7 @@ import {
   Select,
   SunIcon,
 } from "../components";
+import BrandMark from "../components/BrandMark";
 import { go, useRoute, type Me } from "../ui";
 import { useRegulatoryWorkspace } from "./RegulatoryWorkspaceContext";
 
@@ -123,10 +124,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
       <aside className={`side ${mobileNavOpen ? "side--open" : ""}`} aria-label="Primary navigation">
         <div className="rd-side-head">
           <a className="brand" href="#/" aria-label="RegDelta home">
-            <img src="/regdelta-emblem.svg" alt="" />
-            <span>
-              Reg<span>Delta</span>
-            </span>
+            <BrandMark size="sm" />
           </a>
           <Button
             size="sm"

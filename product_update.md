@@ -1782,3 +1782,59 @@ pm run build (frontend): PASS ? ite v6.4.5 production build, 706 modules transf
 - No lint command was run (not requested; 
 pm test/
 pm run build were run).
+## 2026-12-20 ? Login page and vector BrandMark redesign
+
+- Date: 2026-12-20
+- Status: Implemented and verified locally (browser + build + tests). Not committed.
+
+### Context
+- Owner request: replace the login logo and page with a professional, simple design with no decoration; use only `design.md` tokens; keep the PNG for README/social previews only; show a plan first and wait for approval (approved).
+- Facts confirmed in code: `frontend/public/regdelta-logo.png` is 1536x1024 with an opaque black background and substantial empty space; at 260 px wide the mark is roughly 100 px tall and the white "Reg" text disappears on the light theme. `frontend/public/regdelta-emblem.svg` is **not** a vector: it is `<svg viewBox="430 170 680 430"><image href="regdelta-logo.png" .../></svg>`, i.e. a crop of the same PNG. Inlining it verbatim would keep the black rectangle and unreadable light-theme text.
+- Backend reality: only `POST /v1/auth/login` exists. There is no signup, invite, password-reset, or password-storage endpoint, so the UI must not offer those controls.
+
+### Changes Made
+- Added `frontend/src/components/BrandMark.tsx`: an inline vector shield/delta emblem (`currentColor` outline, `--brand-red` delta stroke) plus a live-text wordmark ("Reg" in `--text`, "Delta" in `--brand-red-text`). Sizes `sm` / `md` / `lg`; decorative SVG is `aria-hidden` so callers own the accessible name.
+- Replaced the emblem `<img>` in the sidebar (`frontend/src/app/Shell.tsx`) with `BrandMark size="sm"`; added `BrandMark` to the Login page (`lg`) and the 404 page (`md`). The PNG is no longer referenced by any UI source; it remains on disk for README and social previews.
+- Rebuilt `frontend/src/pages/Login.tsx`: two-panel layout at 960 px and wider, stacked below. Left panel uses `--surface-1` with a 1 px `--border` and contains the `lg` BrandMark, the tagline "When a regulation changes, know exactly what to update.", three proof points, and "Demo environment. Sample data only." Right panel is a vertically centred form card capped at 420 px.
+- Form: labelled Email and Password fields with `autoComplete="username"` / `"current-password"`; show/hide toggle; caps-lock hint; busy primary button (spinner + unchanged label, `aria-busy`); one generic `Incorrect email or password` message for credential rejection; distinct messages for rate limiting (429) and network failure (`TypeError`); `aria-live="polite"` error region; Enter submits via the form; empty submit focuses the first invalid field; "Accounts are created by your workspace admin." No signup form, forgot-password link, demo credentials, or dead control.
+- Document title is now `Sign in | RegDelta` on the login route, restored to `RegDelta ? Regulatory Change Workspace` on unmount.
+- Replaced the old `.login` / `.login-logo` / `.brand img` CSS with token-only `.rd-brand*` and `.login-*` rules in `frontend/src/styles.css`, including 4/2/1 responsive behaviour, `min-width:0`, `overflow-wrap`, focus ring, and reduced-motion handling for the spinner.
+
+### Reasoning
+- The supplied emblem SVG could not be used as an inline vector, so a compact shield/delta path was authored from the documented "shielded-delta" description. This removes the black background, keeps the mark crisp at any size, and makes it theme-aware without changing the source asset.
+- Literal `--brand-red` (`#E3141C`) on the dark surface is about 4.2:1, below AA 4.5:1. With owner approval, the wordmark uses the token `--brand-red-text` (`#FF3A43` dark / `#C50F16` light) while the emblem accent uses `--brand-red`; both are `design.md` ?2 tokens and no new colour was introduced.
+- The backend contract was followed literally: no client-side account creation, recovery, or credential display. Error copy is mapped from status/network class, not from backend message text, so credential probing is not possible.
+
+### Files Affected
+- `frontend/src/components/BrandMark.tsx` (46 lines, new) ? inline vector mark and live-text wordmark.
+- `frontend/src/pages/Login.tsx` (141 lines, rewritten) ? two-panel layout, form behaviour, error mapping, document title.
+- `frontend/src/app/Shell.tsx` (244 lines) ? sidebar uses BrandMark.
+- `frontend/src/app/routes.tsx` (188 lines) ? 404 page uses BrandMark.
+- `frontend/src/styles.css` (933 lines) ? brand-mark and login layout/a11y styles, old logo styles removed.
+- `product_update.md` ? this entry.
+
+### Technical Details
+- Emblem sizes from tokens: `sm` 24 px (`--space-6`), `md` 40 px (`--space-10`), `lg` 80 px (`calc(var(--space-10) * 2)`), so the login emblem exceeds the 72 px minimum. Wordmark sizes: `sm` 18 px (`--text-h3`), `md` 22 px (`--text-h2`), `lg` 28 px (`--text-h1`).
+- Layout switches at `max-width: 959px`; the two panels are 448 px each at 1024/1440 px and a single 528 px / 358 px column at 640 / 390 px.
+- `loginError()` maps 429 to the rate-limit message, `TypeError` to the network message, and every other failure (including 401) to "Incorrect email or password".
+- Browser verification used headless Chrome DevTools Protocol against the live Vite dev server at `http://127.0.0.1:5173/#/login`; screenshots were written to `%TEMP%/opencode/brand-check-shots/login-<width>-<theme>.png`.
+
+### Impact
+- The sidebar, login page, and 404 page now show the same theme-aware brand mark instead of a black-background bitmap. Login no longer exposes any non-existent account flow and gives specific, safe error copy. Existing signed-in pages other than the sidebar logo are unchanged.
+
+### Verification
+- `npm run build`: PASS ? 707 modules transformed, built in 10.99 s. CSS 86.18 kB (gzip 13.20) vs 83.33 kB (12.75) before; main JS 400.10 kB (gzip 114.64) vs 397.71 kB (113.90); OverviewCharts chunk unchanged at 20.77 kB.
+- `npm test`: PASS ? 5 files, 46 tests.
+- Real browser check at 1440 / 1024 / 640 / 390 px, dark and light: two panels at 1440/1024, stacked at 640/390; emblem 80x80 px and wordmark 28 px at every width; Delta colour `rgb(255,58,67)` in dark and `rgb(197,15,22)` in light; horizontal overflow 0 px in all eight cases; three proof points and zero dead controls.
+- Form behaviour check (CDP-intercepted responses): title `Sign in | RegDelta`; empty submit focuses `#login-email` and shows "Enter your email and password."; show/hide toggles `password` -> `text` -> `password`; caps-lock hint text appears; busy state disables the button, shows the spinner and sets `aria-busy="true"`; 401, 429, and network failures produce the three specified messages in the `aria-live="polite"` region; a stubbed 200 response completes the real `onIn` navigation path.
+- The build script regenerated `backend/tensor_ops/content/regulatory/nist_csf_11_20_crosswalk.json` and `frontend/src/data/nistRegulatoryData.json`; both were restored to their committed byte content with a read-only `git show` plus direct file write, so they are not part of this change.
+
+### Not Verified
+- No live backend sign-in: this machine has no Docker daemon, no `backend/.venv`, and no `backend/.env`, so `POST /v1/auth/login` could not be exercised against the real service. Error and success paths were exercised with intercepted HTTP responses.
+- Screenshots were generated but not visually inspected by this agent (no image-viewing capability in this session); the owner should open them or `http://127.0.0.1:5173/#/login` to confirm aesthetics.
+- Physical Caps Lock key state and `prefers-reduced-motion` were not exercised as real device/OS settings; the code paths were checked via a synthetic key event and CSS media rule.
+- AA contrast was satisfied by token choice and computed colours, but no automated contrast-ratio scan was run.
+
+### Remaining Issues / Next Steps
+- Confirm the shield/delta vector matches the intended brand geometry when the owner views the rendered mark; the source provided was a raster crop, so the vector is a clean redraw rather than a trace.
+- Run a live sign-in against a provisioned backend when one is available.

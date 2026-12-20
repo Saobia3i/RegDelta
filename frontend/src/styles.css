@@ -83,22 +83,43 @@ button {
   text-decoration: none;
 }
 
-.brand img {
-  width: 24px;
-  height: 24px;
-  object-fit: contain;
-  display: block;
-}
-
-.brand > span {
+/* Vector brand mark: tokens only, legible in both themes. */
+.rd-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
   color: var(--text);
-  font: var(--text-h3);
-  letter-spacing: -0.015em;
+  line-height: 1;
+  white-space: nowrap;
 }
 
-.brand > span > span {
-  color: var(--brand-red-text);
+.rd-brand__emblem {
+  flex: none;
+  width: var(--space-6);
+  height: var(--space-6);
 }
+
+.rd-brand__shield { stroke: currentColor; }
+.rd-brand__delta { stroke: var(--brand-red); }
+
+.rd-brand__word { font: var(--text-h3); letter-spacing: -0.015em; }
+.rd-brand__delta-text { color: var(--brand-red-text); }
+
+.rd-brand--md .rd-brand__emblem {
+  width: var(--space-10);
+  height: var(--space-10);
+}
+.rd-brand--md .rd-brand__word { font: var(--text-h2); }
+
+.rd-brand--lg { gap: var(--space-3); }
+.rd-brand--lg .rd-brand__emblem {
+  width: calc(var(--space-10) * 2);
+  height: calc(var(--space-10) * 2);
+}
+.rd-brand--lg .rd-brand__word { font: var(--text-h1); }
+
+.rd-notfound-brand { margin-bottom: var(--space-4); }
 
 .nav {
   display: flex;
@@ -588,21 +609,160 @@ mark {
 }
 
 /* ---------- Login */
-.login {
-  max-width: 560px;
-  margin: var(--space-12) auto;
-  padding: 0 var(--space-4);
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-8);
+  max-width: 960px;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-4);
 }
 
-.login-logo {
-  width: min(260px, 70vw);
-  height: auto;
-  display: block;
-  margin: 0 0 var(--space-4);
+.login-brand {
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  justify-content: center;
+  padding: var(--space-8);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
 }
 
-.login .card button {
+.login-tagline {
+  margin: 0;
+  font: var(--text-h2);
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+
+.login-proofs {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-5);
+  font: var(--text-body);
+  color: var(--text-muted);
+}
+
+.login-proofs li { overflow-wrap: break-word; }
+
+.login-demo {
+  margin: auto 0 0;
+  font: var(--text-caption);
+  color: var(--text-muted);
+}
+
+.login-form-wrap {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.login-card {
   width: 100%;
+  max-width: 420px;
+  min-width: 0;
+  padding: var(--space-6);
+}
+
+.login-card h1 {
+  margin: 0 0 var(--space-6);
+  font: var(--text-h1);
+}
+
+.login-fields { display: grid; gap: var(--space-4); }
+
+.login-password-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.login-hint {
+  font: var(--text-caption);
+  color: var(--warning);
+}
+
+.login-toggle {
+  min-height: 40px;
+  min-width: 40px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font: var(--text-label);
+  cursor: pointer;
+}
+
+.login-toggle:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.login-error {
+  min-height: var(--space-5);
+  margin: 0;
+  font: var(--text-caption);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.login-submit { width: 100%; margin-top: var(--space-2); }
+
+.login-spinner {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--brand-red);
+  border-radius: var(--radius-full);
+  animation: login-spin var(--dur-slow) linear infinite;
+}
+
+@keyframes login-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .login-spinner { animation: none; }
+}
+
+.login-note {
+  margin: var(--space-4) 0 0;
+  font: var(--text-caption);
+  color: var(--text-muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.login-toggle:focus-visible,
+.login-card input:focus-visible,
+.login-submit:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (max-width: 959px) {
+  .login-page {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 560px;
+    gap: var(--space-4);
+  }
+  .login-brand { padding: var(--space-6); }
+  .login-demo { margin-top: 0; }
+}
+
+@media (max-width: 640px) {
+  .login-page { padding: var(--space-4); }
+  .login-brand { padding: var(--space-4); }
+  .login-card { padding: var(--space-4); }
 }
 
 /* ---------- Toast */
