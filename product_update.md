@@ -1712,3 +1712,73 @@ The local session was not signed in to the API, so populated findings, compariso
 #### Remaining Issues / Next Steps
 
 Check populated workspace states and open dialogs and drawers with actual long content at all four widths and native 200% zoom. Confirm no clipped labels, quotes, table cells or Bangla text and verify wide tables scroll within their containers.
+
+## 2026-12-20 ? Regulatory Overview/Compare dashboard (real-data charts)
+
+- Date: 2026-12-20
+- Status: Implemented in workspace (build/tests passed). Not committed. Visual/browser verification pending.
+
+### Context
+- User request: turn the Regulatory workspace Overview tab into a real-data visual dashboard and replace the Compare tab's text-only accuracy tiles with charts. Constraints included: use real data only (no invented values); reuse dependency-free SVG components in rontend/src/charts.tsx after checking token use; keep ECharts only where already used; no new ECharts chart types without asking; wrap charts in ChartCard (title, one-sentence takeaway, "view as table" toggle, tooltip, sample-size note); follow overflow-fix/overflow rules; add unit tests for pure helpers (histogram binning, outcome segments, sentence generation); report bundle size before/after; show reference NIST baseline as a separate "Reference baseline (lexical)" card (never merged with uploaded-run metrics); label every measurement with method and sample size.
+- Approval conditions also required: 3-stage implementation with 
+pm run build + 
+pm test after each stage (stop/report on failure); unclear band/threshold read from comparison response/per-item unclear flag (no hard-coded 0.3 or numeric range; if no threshold, label "flagged unclear by the comparison" and mark no number); session runs in-memory only (newest 20, cleared on sign-out/workspace change, metadata only, mock tagged/excluded from headline numbers); findings cap note at 100; --st-*/--series-* aliases in styles.css as legacy aliases pointing to design.md tokens (add to 	okens.css/design.md only if real new token needed); charts.tsx importers checked and extensions backward compatible; KPI "Changes found" shows total and states reworded counted separately as "No action"; reference baseline card shows label/method exactly as in 
+istRegulatoryData.json plus sample size (11,448 pairs) and gold count (155); dev-only #/design fixture labeled "Sample fixture, not real data" (must not ship in prod bundle, verify via dist grep); record Overview move from ECharts to SVG components and why.
+
+### What changed
+- Added pure dashboard helpers (rontend/src/features/regulatory/dashboardHelpers.ts): 0.1 similarity binning (inSimilarities), gold-set outcome segments (outcomeSegments), plain sentence generator (comparisonOutcomeSentence), change-type counts with reworded tracked separately (changeTypeCounts), Code/AI classification counts (classificationCounts), unclear detection/range helpers (isUnclearChange, hasUnclearItems, unclearBinRange), 
+atioPercent.
+- Added unit tests (rontend/src/features/regulatory/dashboardHelpers.test.ts) covering histogram binning (empty/boundaries/clamp), outcome segments, sentence generation (incl. 0-gold/singular), change-type counts (reworded separate), classification counts, unclear range.
+- Extended rontend/src/charts.tsx with backward-compatible optional props only: Gauge gained max, alueLabel, riaLabel, 
+ote, color (defaults preserve prior behavior). Added keyboard focus/blur tooltip handling on Donut and StackedBars segments (mouse behavior retained; no exports removed/renamed).
+- Added legacy chart/status aliases in rontend/src/styles.css pointing to design.md tokens only (no new hex): --soft, --ink, --muted, --surface-solid, --st-good/warning/critical/serious/neutral/na, --series-1..4. No 	okens.css / design.md section-9 token additions were needed.
+- Overview tab (OverviewTab.tsx) reworked into a real-data dashboard: KPI row (Changes found = total, states includes reworded and reworded counted separately as "No action"; Unclear; Awaiting review; Approved or edited; Citation verify rate) with source/hint labels; "Showing the first 100 findings." note when findings length is 100. "This session" table shows run metadata only (time, task, provider, model, tokens in/out, cost, latency, request ID), newest 20, in-memory only; mock runs tagged MOCK.
+- Overview charts (OverviewCharts.tsx) replaced with dependency-free SVG/token charts wrapped in ChartCard (title, one-sentence takeaway, view-as-table toggle, tooltip, sample-size note): precision/recall gauges scored against N NIST OLIR relationships; outcome bar over gold set (Matched TP / Missed FN) + plain sentence; separate "Reported but not in NIST's list" (FP) marker; low-recall warning (icon+text, warning tone, not hidden/softened) when recall < 0.5; separate "Reference baseline (lexical)" card using only static 
+istRegulatoryData.json label/method/sample size (11,448 pairs)/gold (155), never merged with uploaded-run metrics; change-type sorted horizontal bars; similarity histogram (0.1 bins) with unclear items shaded/labeled by per-item flag and threshold labeled "flagged unclear by the comparison" (no numeric threshold shown because response has none); Code vs AI model stacked bar; impact-status-by-change-type matrix; review funnel (awaiting/approved/edited/rejected); citation verification gauge (real analysis quality checks verified/total).
+- Compare tab (ComparisonMetrics.tsx): replaced seven text tiles with the same two gauges + outcome bar and kept exact numbers in a table below (precision, recall, TP, FP, FN, predicted relationships, gold N, unclear matches). Low-recall warning retained (icon+text).
+- Session run state: 	ypes.ts extended with optional 
+equestId/mock on LastRun; RegulatoryProvider.tsx stores in-memory 
+uns[] (newest 20), clears on workspace/tenant change and clears on sign-out/token-absent effect; useRegulatoryActions.ts appends real run metadata on analysis/impact completion and tags mock (provider === "mock"). No file text or model output stored.
+- Dev-only fixture: rontend/src/features/regulatory/components/DashboardFixture.tsx (labeled "Sample fixture, not real data") lazily mounted in DesignSystemShowcase.tsx only when import.meta.env.DEV; realistic sample values (106-section-shaped comparison, long IDs, 19 unclear, precision/recall below 0.5, 20 findings across all review states). Dist grep for fixture strings returned no matches.
+
+### Decision: Overview moved from ECharts to SVG components (owner-requested deviation)
+- AGENTS.md chart policy states: "Apache ECharts (echarts, lazy-loaded) is the single standard for all new dynamic analytical/regulatory charts. Legacy SVG components (charts.tsx) are retained strictly for static engagement gauges."
+- The product owner explicitly requested this deviation for this task: "reuse dependency-free SVG components in rontend/src/charts.tsx ... Keep ECharts only where already used. Do not register new ECharts chart types without asking." The implementation followed the owner's instruction.
+- Why SVG components were used for Overview here: the requested visuals (gauges, outcome bar, sorted horizontal bars, similarity histogram with unclear shading, stacked classification bar, matrix/funnel, citation gauge) map directly to existing dependency-free charts.tsx primitives/patterns and keep the Overview chart bundle small and token/CSS-var driven without registering new ECharts chart types. ECharts remains in place where already used (RegulatoryAnalyticsCharts.tsx, ImpactCharts.tsx); OverviewCharts.tsx no longer imports ECharts.
+- Bundle size impact (before -> after this work): index.css 76.85 kB gzip 11.69 -> 83.33 kB gzip 12.75; index.js 389.83 kB gzip 111.54 -> 397.71 kB gzip 113.90; OverviewCharts chunk 3.49 kB gzip 1.60 (ECharts-based) -> 20.77 kB gzip 5.43 (SVG dashboard; ECharts no longer imported by OverviewCharts); chartTokens/ECharts vendor chunk remains 492.61 kB gzip ~168.34 (still used by RegulatoryAnalyticsCharts/ImpactCharts).
+
+### Files changed / added
+- New: rontend/src/features/regulatory/dashboardHelpers.ts (148 lines)
+- New: rontend/src/features/regulatory/dashboardHelpers.test.ts (121 lines)
+- New: rontend/src/features/regulatory/components/DashboardFixture.tsx (97 lines, dev-only fixture)
+- New: prompts/dashboard-plan.md (112 lines)
+- Changed: rontend/src/charts.tsx (277 lines)
+- Changed: rontend/src/styles.css (797 lines)
+- Changed: rontend/src/features/regulatory/types.ts (234 lines)
+- Changed: rontend/src/features/regulatory/state/RegulatoryProvider.tsx (208 lines)
+- Changed: rontend/src/features/regulatory/hooks/useRegulatoryActions.ts (125 lines)
+- Changed: rontend/src/features/regulatory/components/OverviewTab.tsx (177 lines)
+- Changed: rontend/src/features/regulatory/components/OverviewCharts.tsx (556 lines)
+- Changed: rontend/src/features/regulatory/components/ComparisonMetrics.tsx (153 lines)
+- Changed: rontend/src/features/regulatory/components/Workbench.tsx (263 lines)
+- Changed: rontend/src/pages/regulatory-changes.css (2413 lines)
+- Changed: rontend/src/pages/DesignSystemShowcase.tsx (362 lines)
+- Not changed (intentional): design.md/	okens.css (no real new token needed), backend files.
+
+### Verification
+- 
+pm test (frontend): PASS ? 5 test files, 46 tests passed.
+- 
+pm run build (frontend): PASS ? ite v6.4.5 production build, 706 modules transformed, built in 13.49s.
+- Stage gate note (process miss): build+test were run after stage (a) and after combined (b)+(c) changes; a separate build+test gate was not run immediately after stage (b) before stage (c) edits.
+- dist/ grep for fixture strings ("Sample fixture, not real data" / "DashboardFixture" / "fixture-sha256-sample-not-real") returned no matches.
+
+### Not verified
+- No browser/visual runtime verification: did not render/check Overview/Compare/#/design fixture in an actual browser at 1440/1024/640/390 px or in both themes.
+- Dashboard/Assurance/Analytics visual regression not confirmed after charts.tsx extension (importers confirmed and build/typecheck/tests pass; no visual render).
+- Keyboard/focus tooltip behavior added to Donut/StackedBars not manually interaction-tested in browser (code-level only).
+- Sign-out run-clearing effect not runtime-tested in a live signed-in/out flow (code-level only; relies on hasToken() and state update).
+- Real-data end-to-end behavior not verified against live backend/API responses (only type/build/unit tests).
+- No lint command was run (not requested; 
+pm test/
+pm run build were run).

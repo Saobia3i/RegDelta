@@ -134,6 +134,8 @@ export function Workbench() {
             comparison={state.comparison}
             impactSummary={state.impactSummary}
             lastRun={state.lastRun}
+            runs={state.runs}
+            analysisQuality={state.analysis?.quality_checks ?? null}
             onNavigate={setTab}
             onReloadFindings={() => void findings.reload()}
           />

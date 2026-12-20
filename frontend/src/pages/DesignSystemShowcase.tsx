@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { setTheme } from "../api";
 import {
   ActorTag,
@@ -49,6 +49,10 @@ const ROWS: SampleRow[] = [
   { id: "GV.OC-01", title: "Organizational context & risk", status: "evidence_missing", score: 0.61 },
   { id: "DE.CM-09", title: "Continuous monitoring coverage", status: "conflict", score: 0.84 },
 ];
+
+const DashboardFixture = import.meta.env.DEV
+  ? lazy(() => import("../features/regulatory/components/DashboardFixture"))
+  : null;
 
 const COLUMNS: Column<SampleRow>[] = [
   {
@@ -327,6 +331,12 @@ export default function DesignSystemShowcase() {
           </div>
         </ChartCard>
       </Card>
+
+      {DashboardFixture ? (
+        <Suspense fallback={<Skeleton lines={4} />}>
+          <DashboardFixture />
+        </Suspense>
+      ) : null}
 
       <Card title="States, Banners, Dialog, Drawer & Toast">
         <div style={{ display: "grid", gap: "var(--space-4)" }}>

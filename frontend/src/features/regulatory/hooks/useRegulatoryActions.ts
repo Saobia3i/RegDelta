@@ -53,6 +53,8 @@ export function useRegulatoryActions() {
           costUsd: analysis.run.cost_usd,
           latencyMs: analysis.run.latency_ms,
           at: Date.now(),
+          requestId: analysis.run.request_id ?? null,
+          mock: analysis.run.provider === "mock",
         },
       });
     } catch (error) {
@@ -101,6 +103,8 @@ export function useRegulatoryActions() {
           costUsd: response.run.cost_usd,
           latencyMs: response.run.latency_ms,
           at: Date.now(),
+          requestId: response.run.request_id ?? null,
+          mock: response.run.provider === "mock",
         },
       });
       dispatch({ type: "mergeFindings", findings: response.result.changes });

@@ -1,5 +1,23 @@
 @import "./styles/tokens.css";
 
+/* Legacy chart/status aliases — point to design.md tokens (no new hex values). */
+:root {
+  --soft: var(--surface-2);
+  --ink: var(--text);
+  --muted: var(--text-muted);
+  --surface-solid: var(--surface-1);
+  --st-good: var(--status-found);
+  --st-warning: var(--status-missing);
+  --st-critical: var(--status-conflict);
+  --st-serious: var(--warning);
+  --st-neutral: var(--text-subtle);
+  --st-na: var(--border-strong);
+  --series-1: var(--info);
+  --series-2: var(--brand-red-text);
+  --series-3: var(--status-review);
+  --series-4: var(--actor-human);
+}
+
 * {
   box-sizing: border-box;
 }
