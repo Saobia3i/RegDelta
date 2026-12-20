@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { setTheme } from "../api";
 import {
   ActorTag,
@@ -50,6 +50,10 @@ const ROWS: SampleRow[] = [
   { id: "DE.CM-09", title: "Continuous monitoring coverage", status: "conflict", score: 0.84 },
 ];
 
+const DashboardFixture = import.meta.env.DEV
+  ? lazy(() => import("../features/regulatory/components/DashboardFixture"))
+  : null;
+
 const COLUMNS: Column<SampleRow>[] = [
   {
     key: "id",
@@ -79,6 +83,56 @@ const COLUMNS: Column<SampleRow>[] = [
     render: (r) => `${Math.round(r.score * 100)}%`,
   },
 ];
+
+const STRESS_HASH = "0123456789abcdef".repeat(4);
+const STRESS_URL = ("https://example.com/" + "regulatory-source-".repeat(8)).slice(0, 120);
+const STRESS_ENGLISH = ("Review the updated policy wording alongside the original source and record the evidence needed for the next decision. ").repeat(4).slice(0, 300);
+const STRESS_BANGLA = "নতুন নীতিমালার প্রতিটি পরিবর্তন মূল উৎসের সঙ্গে মিলিয়ে পর্যালোচনা করতে হবে। সংশ্লিষ্ট প্রমাণ, সিদ্ধান্ত এবং পরবর্তী করণীয় স্পষ্টভাবে লিখে রাখুন। ".repeat(4);
+const STRESS_CLIENT = "International Client Regulatory Operations and Regional Assurance Services ".repeat(5).trim();
+
+function TextStress() {
+  const [dialog, setDialog] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [tab, setTab] = useState("english");
+  return (
+    <Card title="Text stress">
+      <div className="grid g2">
+        <Card title={STRESS_CLIENT}>
+          <p>{STRESS_ENGLISH}</p>
+          <p lang="bn">{STRESS_BANGLA}</p>
+          <CodeText value={STRESS_HASH} label="Copy sample hash" />
+          <div><CodeText value={STRESS_URL} label="Copy sample URL" /></div>
+          <div className="row">
+            <Button onClick={() => setDialog(true)}>{STRESS_CLIENT}</Button>
+            <ChangeTypeChip type={STRESS_CLIENT} />
+          </div>
+        </Card>
+        <StatTile label={STRESS_CLIENT} value="12345678901234567890" helper={STRESS_ENGLISH} />
+        <ChartCard title={STRESS_CLIENT} summary={STRESS_ENGLISH}
+          tableHeaders={["Source", "Identifier"]} tableRows={[[STRESS_URL, STRESS_HASH]]}>
+          <p lang="bn">{STRESS_BANGLA}</p>
+        </ChartCard>
+        <DataTable rows={[STRESS_CLIENT]} rowKey={(r) => r} columns={[
+          { key: "client", header: "Client", render: (r) => r },
+          { key: "url", header: "Source", render: () => <CodeText value={STRESS_URL} /> },
+          { key: "hash", header: "Hash", render: () => <CodeText value={STRESS_HASH} /> },
+          { key: "text", header: "Notes", render: () => <><p>{STRESS_ENGLISH}</p><p lang="bn">{STRESS_BANGLA}</p></> },
+        ]} />
+      </div>
+      <div style={{ marginTop: "var(--space-4)" }}>
+        <Tabs items={[{ id: "english", label: "English" }, { id: "bangla", label: "Bangla" }]} activeId={tab} onChange={setTab} />
+        <div role="tabpanel">{tab === "english" ? STRESS_ENGLISH : <p lang="bn">{STRESS_BANGLA}</p>}</div>
+      </div>
+      <Button onClick={() => setDrawer(true)}>Open stress drawer</Button>
+      <Dialog open={dialog} title={STRESS_CLIENT} onClose={() => setDialog(false)}>
+        <p>{STRESS_ENGLISH}</p><p lang="bn">{STRESS_BANGLA}</p><CodeText value={STRESS_HASH} />
+      </Dialog>
+      <Drawer open={drawer} title={STRESS_CLIENT} onClose={() => setDrawer(false)}>
+        <p>{STRESS_ENGLISH}</p><p lang="bn">{STRESS_BANGLA}</p><CodeText value={STRESS_URL} />
+      </Drawer>
+    </Card>
+  );
+}
 
 export default function DesignSystemShowcase() {
   const [checked, setChecked] = useState(true);
@@ -112,6 +166,8 @@ export default function DesignSystemShowcase() {
           </div>
         }
       />
+
+      <TextStress />
 
       <Card title="Bangla Typography (Noto Sans Bengali · 1.75×)">
         <p lang="bn" style={{ margin: 0, fontSize: 16 }}>
@@ -275,6 +331,12 @@ export default function DesignSystemShowcase() {
           </div>
         </ChartCard>
       </Card>
+
+      {DashboardFixture ? (
+        <Suspense fallback={<Skeleton lines={4} />}>
+          <DashboardFixture />
+        </Suspense>
+      ) : null}
 
       <Card title="States, Banners, Dialog, Drawer & Toast">
         <div style={{ display: "grid", gap: "var(--space-4)" }}>

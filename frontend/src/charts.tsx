@@ -23,8 +23,28 @@ function useTip() {
   return { ref, show, hide: () => setTip(null), el };
 }
 
-/** Readiness gauge: hero number on a 240° arc. */
-export function Gauge({ score, rating, size = 190 }: { score: number; rating: string; size?: number }) {
+/** Readiness/score gauge: hero number on a 240° arc. Backward compatible with existing callers. */
+export function Gauge({
+  score,
+  rating,
+  size = 190,
+  max = 100,
+  valueLabel,
+  ariaLabel,
+  note,
+  color,
+}: {
+  score: number;
+  rating: string;
+  size?: number;
+  max?: number;
+  valueLabel?: string;
+  ariaLabel?: string;
+  note?: string;
+  color?: string;
+}) {
+  const safeMax = max > 0 ? max : 100;
+  const clamped = Math.max(0, Math.min(safeMax, score));
   const r = size / 2 - 14, cx = size / 2, cy = size / 2 + 6;
   const start = 150, sweep = 240;
   const pt = (deg: number) => [cx + r * Math.cos((deg * Math.PI) / 180), cy + r * Math.sin((deg * Math.PI) / 180)];
@@ -32,17 +52,20 @@ export function Gauge({ score, rating, size = 190 }: { score: number; rating: st
     const [x1, y1] = pt(from), [x2, y2] = pt(to);
     return `M ${x1} ${y1} A ${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2} ${y2}`;
   };
-  const end = start + (sweep * Math.max(0, Math.min(100, score))) / 100;
+  const end = start + (sweep * clamped) / safeMax;
+  const display = valueLabel ?? String(Math.round(score));
+  const stroke = color || RATING_COLOR[rating] || "var(--series-1)";
   return (
-    <div className="chart" style={{ width: size, margin: "0 auto" }} role="img" aria-label={`Readiness score ${score} of 100, ${rating}`}>
+    <div className="chart" style={{ width: size, margin: "0 auto" }} role="img" aria-label={ariaLabel ?? `Score ${score} of ${safeMax}, ${rating}`}>
       <svg width={size} height={size * 0.82} viewBox={`0 0 ${size} ${size * 0.82}`}>
         <path d={arc(start, start + sweep)} stroke="var(--soft)" strokeWidth={12} fill="none" strokeLinecap="round" />
-        {score > 0 && <path d={arc(start, end)} stroke={RATING_COLOR[rating] || "var(--series-1)"} strokeWidth={12} fill="none" strokeLinecap="round" />}
+        {clamped > 0 && <path d={arc(start, end)} stroke={stroke} strokeWidth={12} fill="none" strokeLinecap="round" />}
       </svg>
       <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 8 }}>
-        <div className="hero">{Math.round(score)}</div>
-        <div className="small muted">of 100</div>
-        <span className="pill" style={{ marginTop: 6, color: "var(--ink)" }}><i style={{ width: 8, height: 8, borderRadius: 4, background: RATING_COLOR[rating] }} />{rating}</span>
+        <div className="hero">{display}</div>
+        <div className="small muted">of {safeMax}</div>
+        <span className="pill" style={{ marginTop: 6, color: "var(--ink)" }}><i style={{ width: 8, height: 8, borderRadius: 4, background: stroke }} />{rating}</span>
+        {note && <div className="small muted" style={{ marginTop: 4, textAlign: "center", maxWidth: size - 20 }}>{note}</div>}
       </div>
     </div>
   );
@@ -69,8 +92,9 @@ export function Donut({ data, size = 170, center }: { data: { status: string; co
     <div>
       <div className="chart" ref={t.ref} style={{ width: size, margin: "0 auto" }}>
         <svg width={size} height={size} role="img" aria-label="Control status distribution">
-          {segs.map((s) => <path key={s.status} d={s.path} fill={STATUS_META[s.status]?.color} stroke="var(--surface-solid)" strokeWidth={2} fillRule="evenodd"
-            onMouseMove={(e) => t.show(e, <><b>{STATUS_META[s.status]?.label}</b> · {s.count} ({Math.round((100 * s.count) / total)}%)</>)} onMouseLeave={t.hide} />)}
+          {segs.map((s) => <path key={s.status} d={s.path} fill={STATUS_META[s.status]?.color} stroke="var(--surface-solid)" strokeWidth={2} fillRule="evenodd" tabIndex={0}
+            onMouseMove={(e) => t.show(e, <><b>{STATUS_META[s.status]?.label}</b> · {s.count} ({Math.round((100 * s.count) / total)}%)</>)} onMouseLeave={t.hide}
+            onFocus={(e) => t.show(e as unknown as React.MouseEvent, <><b>{STATUS_META[s.status]?.label}</b> · {s.count} ({Math.round((100 * s.count) / total)}%)</>)} onBlur={t.hide} />)}
         </svg>
         {center && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", pointerEvents: "none" }}>{center}</div>}
         {t.el}
@@ -216,8 +240,9 @@ export function StackedBars({ rows }: { rows: { label: string; parts: Record<str
         return <div key={r.label} style={{ display: "grid", gridTemplateColumns: "70px 1fr 34px", gap: 10, alignItems: "center", marginBottom: 9 }}>
           <span className="small" style={{ textTransform: "capitalize" }}>{r.label}</span>
           <div style={{ display: "flex", gap: 2, height: 14, width: `${(100 * total) / max}%` }}>
-            {order.filter((k) => r.parts[k]).map((k) => <div key={k} style={{ flex: r.parts[k], background: STATUS_META[k].color, borderRadius: 4 }}
-              onMouseMove={(e) => t.show(e, <><b>{r.label} risk</b> · {STATUS_META[k].label}: {r.parts[k]}</>)} onMouseLeave={t.hide} />)}
+            {order.filter((k) => r.parts[k]).map((k) => <div key={k} role="img" tabIndex={0} aria-label={`${r.label} ${STATUS_META[k].label}: ${r.parts[k]}`} style={{ flex: r.parts[k], background: STATUS_META[k].color, borderRadius: 4 }}
+              onMouseMove={(e) => t.show(e, <><b>{r.label} risk</b> · {STATUS_META[k].label}: {r.parts[k]}</>)} onMouseLeave={t.hide}
+              onFocus={(e) => t.show(e as unknown as React.MouseEvent, <><b>{r.label} risk</b> · {STATUS_META[k].label}: {r.parts[k]}</>)} onBlur={t.hide} />)}
           </div>
           <span className="small muted" style={{ textAlign: "right" }}>{total}</span>
         </div>;

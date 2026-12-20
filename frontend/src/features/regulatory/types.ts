@@ -215,6 +215,8 @@ export interface LastRun {
   costUsd: number | null;
   latencyMs: number;
   at: number;
+  requestId?: string | null;
+  mock?: boolean;
 }
 
 export interface FindingFilters {

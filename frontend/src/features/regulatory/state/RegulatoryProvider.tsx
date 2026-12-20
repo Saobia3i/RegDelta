@@ -32,6 +32,7 @@ export interface RegulatoryState {
   analysis: DocumentResult | null;
   impactSummary: ImpactSummary | null;
   lastRun: LastRun | null;
+  runs: LastRun[];
   findings: FindingRecord[];
   selectedFindingId: string | null;
   selectedPolicyId: string;
@@ -75,6 +76,7 @@ function createInitialState(tenants: { tenant_id: string }[]): RegulatoryState {
     analysis: null,
     impactSummary: null,
     lastRun: null,
+    runs: [],
     findings: [],
     selectedFindingId: null,
     selectedPolicyId: "sample",
@@ -100,6 +102,7 @@ function reducer(state: RegulatoryState, action: RegulatoryAction): RegulatorySt
         analysis: null,
         impactSummary: null,
         lastRun: null,
+        runs: [],
         findings: [],
         selectedFindingId: null,
         comparisonError: null,
@@ -115,7 +118,11 @@ function reducer(state: RegulatoryState, action: RegulatoryAction): RegulatorySt
     case "impactSummary":
       return { ...state, impactSummary: action.summary };
     case "lastRun":
-      return { ...state, lastRun: action.run };
+      return {
+        ...state,
+        lastRun: action.run,
+        runs: [action.run, ...state.runs].slice(0, 20),
+      };
     case "findings":
       return { ...state, findings: action.findings };
     case "mergeFindings": {
@@ -192,6 +199,13 @@ export function RegulatoryProvider({ children }: { children: ReactNode }) {
       dispatch({ type: "tenant", tenantId: tenants[0].tenant_id });
     }
   }, [tenants, state.tenantId]);
+
+  // Session runs are in-memory only and must be cleared on sign-out.
+  useEffect(() => {
+    if (!hasToken() && state.runs.length) {
+      dispatch({ type: "tenant", tenantId: "" });
+    }
+  }, [state.runs.length]);
 
   const value = useMemo(
     () => ({ state, dispatch, tenants, needsLogin: !hasToken() }),

@@ -200,6 +200,7 @@
 }
 
 [lang="bn"] {
+  overflow-wrap: break-word;
   font-family: var(--font-bn);
   line-height: 1.75;
 }
